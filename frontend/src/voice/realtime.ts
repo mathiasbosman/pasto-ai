@@ -4,12 +4,35 @@ import { completedCalls, ToolRelay } from './tools'
 import type { Config, Levels, Phase, Session, SessionEvents } from './types'
 
 const errors: Record<number, string> = {
+  400: 'The browser sent an invalid voice offer. Reload and try again.',
   401: 'Sign in again to start a session.',
   403: 'Sign in again to start a session.',
   409: 'A session is already running. End it before reconnecting.',
-  410: 'Session expired.',
+  410: 'Session expired. Start a new session.',
   429: 'Hourly session limit reached. Try again later.',
-  503: 'Voice is not configured. Try demo mode.',
+  502: 'OpenAI could not start the voice session. Try again or check the server logs.',
+  503: 'Set OPENAI_API_KEY on the server to enable voice, or try demo mode.',
+  504: 'OpenAI took too long to start the voice session. Try again.',
+}
+
+const providerErrors = new Map([
+  ['provider_credentials', 'OpenAI denied access. Check OPENAI_API_KEY and the project’s Realtime permissions on the server.'],
+  ['provider_configuration', 'OpenAI rejected the session setup. Check the server’s model and voice, and try clearing PASTO_TRANSCRIPTION.'],
+  ['provider_offer_rejected', 'OpenAI rejected the browser’s WebRTC offer. Reload and retry in an up-to-date browser.'],
+  ['provider_rate_limit', 'OpenAI is rate-limiting voice requests. Wait a moment and try again.'],
+  ['provider_quota', 'The OpenAI project has reached a billing or usage limit. Check its billing and limits.'],
+  ['provider_network', 'The server could not reach OpenAI. Check its outbound HTTPS connection and try again.'],
+])
+
+async function sessionStartError(response: Response): Promise<string> {
+  const fallback = errors[response.status] ?? 'Voice service unavailable. Try again or use demo mode.'
+  if (response.status !== 502 || !response.headers.get('Content-Type')?.startsWith('application/json')) return fallback
+  try {
+    const body = await response.json()
+    return typeof body?.code === 'string' ? providerErrors.get(body.code) ?? fallback : fallback
+  } catch {
+    return fallback
+  }
 }
 
 export class RealtimeSession implements Session {
@@ -111,7 +134,7 @@ export class RealtimeSession implements Session {
       this.path = '/api/sessions/' + crypto.randomUUID()
       const answer = await this.post('', offer.sdp)
       if (!answer.ok) {
-        this.finish('Error', errors[answer.status] ?? 'Voice service unavailable. Try again or use demo mode.')
+        this.finish('Error', await sessionStartError(answer))
         return
       }
       await peer.setRemoteDescription({ type: 'answer', sdp: await answer.text() })

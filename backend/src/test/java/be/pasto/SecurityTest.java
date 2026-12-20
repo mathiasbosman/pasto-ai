@@ -1,14 +1,25 @@
 package be.pasto;
 
+import java.util.UUID;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -88,5 +99,47 @@ class SecurityTest {
                 .andExpect(status().isPayloadTooLarge());
         mvc.perform(post(PATH).with(csrf()).contentType("application/sdp").content(SDP))
                 .andExpect(status().isServiceUnavailable());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CREDENTIALS, 502, provider_credentials", "TIMEOUT, 504, provider_timeout"})
+    @WithMockUser
+    void returnsOnlyAnApplicationErrorCodeForProviderFailures(VoiceProvider.FailureReason reason, int statusCode,
+                                                              String code) throws Exception {
+        org.mockito.Mockito.when(provider.configured()).thenReturn(true);
+        org.mockito.Mockito.when(provider.connect(SDP)).thenThrow(new VoiceProvider.Failure(reason));
+
+        mvc.perform(post("/api/sessions/{id}", UUID.randomUUID()).with(csrf())
+                        .contentType("application/sdp").accept("application/sdp").content(SDP))
+                .andExpect(status().is(statusCode))
+                .andExpect(content().contentType("application/json"))
+                .andExpect(content().json("{\"code\":\"" + code + "\"}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @WithMockUser
+    void returnsSdpWithoutIncludingItInMvcDebugLogs() throws Exception {
+        var answer = "v=0\r\ns=private-sdp-answer\r\n";
+        org.mockito.Mockito.when(provider.configured()).thenReturn(true);
+        org.mockito.Mockito.when(provider.connect(SDP)).thenReturn(new VoiceProvider.Call("call-test", answer));
+        var logger = (Logger) LoggerFactory.getLogger("org.springframework.web.servlet.mvc.method.annotation");
+        var originalLevel = logger.getLevel();
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        logger.setLevel(Level.DEBUG);
+        logger.addAppender(logs);
+        try {
+            mvc.perform(post("/api/sessions/{id}", UUID.randomUUID()).with(csrf())
+                            .contentType("application/sdp").accept("application/sdp").content(SDP))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType("application/sdp"))
+                    .andExpect(content().string(answer));
+            assertThat(logs.list).allSatisfy(event -> assertThat(event.getFormattedMessage()).doesNotContain("private-sdp-answer"));
+        } finally {
+            logger.detachAppender(logs);
+            logger.setLevel(originalLevel);
+            logs.stop();
+            sessions.shutdown();
+        }
     }
 }

@@ -84,7 +84,28 @@ class VoiceSessionsTest {
     @Test
     void providerErrorsDoNotLeakOrBlockRetry() {
         when(provider.connect("bad")).thenThrow(new IllegalArgumentException("sensitive provider body"));
-        assertRejected(HttpStatus.BAD_GATEWAY, () -> sessions.start(id, "bad", owner));
+        var failure = assertThrows(VoiceSessions.StartFailure.class, () -> sessions.start(id, "bad", owner));
+        assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(failure.reason()).isEqualTo(VoiceProvider.FailureReason.UNAVAILABLE);
+        assertThat(failure).hasNoCause();
+        assertThat(sessions.start(UUID.randomUUID(), "offer", owner)).isEqualTo("answer");
+    }
+
+    @Test
+    void providerTimeoutReleasesTheSlotAndReturnsGatewayTimeout() {
+        when(provider.connect("slow")).thenThrow(new VoiceProvider.Failure(VoiceProvider.FailureReason.TIMEOUT));
+        var failure = assertThrows(VoiceSessions.StartFailure.class, () -> sessions.start(id, "slow", owner));
+        assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+        assertThat(failure.reason()).isEqualTo(VoiceProvider.FailureReason.TIMEOUT);
+        assertThat(failure).hasNoCause();
+        assertThat(sessions.start(UUID.randomUUID(), "offer", owner)).isEqualTo("answer");
+    }
+
+    @Test
+    void providerHangupFailureDoesNotKeepTheSlotReserved() {
+        doThrow(new VoiceProvider.Failure(VoiceProvider.FailureReason.NETWORK)).when(provider).hangUp("call");
+        sessions.start(id, "offer", owner);
+        sessions.end(id, owner.getId());
         assertThat(sessions.start(UUID.randomUUID(), "offer", owner)).isEqualTo("answer");
     }
 }

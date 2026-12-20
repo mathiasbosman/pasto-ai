@@ -23,7 +23,7 @@ logging.structured.format.console: logstash
 pasto:
   model: ${PASTO_MODEL:gpt-realtime-2.1}
   voice: ${PASTO_VOICE:marin}
-  transcription: ${PASTO_TRANSCRIPTION:gpt-transcribe}
+  transcription: ${PASTO_TRANSCRIPTION:}
   instructions: ${PASTO_INSTRUCTIONS:You are Pasto. Speak natural Belgian Dutch by default. Be calm, friendly, concise and technically competent. Use subtle humor occasionally. Offer helpful suggestions without being intrusive. You have no tools, private data, persistent memory or access to external systems. Never claim otherwise.}
   max-seconds: ${PASTO_MAX_SECONDS:900}
   idle-seconds: ${PASTO_IDLE_SECONDS:120}

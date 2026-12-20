@@ -59,13 +59,17 @@ The CI workflow runs frontend lint, tests and build, the Java verification lifec
 | `PASTO_MODEL` | `gpt-realtime-2.1` | Realtime speech-to-speech model supported by your project. |
 | `PASTO_VOICE` | `marin` | Compatible built-in output voice. |
 | `PASTO_INSTRUCTIONS` | [built-in prompt](backend/src/main/resources/application.yml) | Full replacement for Pasto's instructions. Do not put secrets in it. |
-| `PASTO_TRANSCRIPTION` | `gpt-transcribe` | Input transcription with the Dutch language hint. Set empty to disable input transcription. Use a model compatible with server VAD and the languages array. |
+| `PASTO_TRANSCRIPTION` | empty | Optional input transcription with the Dutch language hint. Set a model only if it supports conversational WebRTC with server VAD and the `languages` hint. |
 | `PASTO_MAX_SECONDS` | 900 | Absolute session limit, 30–3600 seconds. |
 | `PASTO_IDLE_SECONDS` | 120 | Inactivity limit, 15–3600 seconds. |
 | `PASTO_STARTS_PER_HOUR` | 10 | Rolling hourly start attempts per server, 1–100. Failed negotiations count. |
 | `PASTO_PORT` | 8080 | Compose host port or standalone HTTP port. |
 | `PASTO_FORWARD_HEADERS` | `none` | Set to `framework` only behind a trusted proxy. |
 | `PASTO_BIND` | `127.0.0.1` | Standalone bind address. Inside Docker the service listens on all container interfaces and Compose publishes only on host loopback. |
+
+If your environment still sets `PASTO_TRANSCRIPTION=gpt-transcribe`, clear it and restart Pasto. OpenAI documents that model for committed Realtime turns over WebSocket. The browser's voice conversation and assistant transcripts work with input transcription disabled. [OpenAI Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription)
+
+For a failed voice start, look for `OpenAI Realtime operation failed` in the backend logs. The warning identifies the provider operation and includes the HTTP status and request ID when available. OpenAI error messages are summarized using recognized diagnostics, and unfamiliar types and codes are redacted. For transport failures, check the exception class. Use the request ID to correlate the failure with OpenAI support. [OpenAI request debugging](https://developers.openai.com/api/reference/overview/#debugging-requests)
 
 ## Private HTTPS deployment
 

@@ -35,6 +35,19 @@ class VoiceSessions {
         this.clock = clock;
     }
 
+    static final class StartFailure extends ResponseStatusException {
+        private final VoiceProvider.FailureReason reason;
+
+        StartFailure(VoiceProvider.FailureReason reason) {
+            super(reason == VoiceProvider.FailureReason.TIMEOUT ? HttpStatus.GATEWAY_TIMEOUT : HttpStatus.BAD_GATEWAY);
+            this.reason = reason;
+        }
+
+        VoiceProvider.FailureReason reason() {
+            return reason;
+        }
+    }
+
     private synchronized void reserve(UUID id, HttpSession session) {
         try {
             session.getCreationTime();
@@ -67,10 +80,12 @@ class VoiceSessions {
         try {
             call = provider.connect(offer);
         } catch (RuntimeException failure) {
-            // Provider exceptions can contain sensitive response bodies.
-            LOG.warn("Realtime negotiation failed");
             end(id, session.getId());
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY);
+            if (failure instanceof VoiceProvider.Failure providerFailure) {
+                throw new StartFailure(providerFailure.reason());
+            }
+            logUnexpectedFailure("CONNECT", failure);
+            throw new StartFailure(VoiceProvider.FailureReason.UNAVAILABLE);
         }
         synchronized (this) {
             if (id.equals(active) && !expired()) {
@@ -125,9 +140,17 @@ class VoiceSessions {
     private void hangUp(String id) {
         try {
             provider.hangUp(id);
+        } catch (VoiceProvider.Failure failure) {
+            // The provider already logged the failed request. The local slot is released.
         } catch (RuntimeException failure) {
-            LOG.warn("Realtime hangup unconfirmed");
+            logUnexpectedFailure("HANG_UP_CALL", failure);
         }
+    }
+
+    private static void logUnexpectedFailure(String operation, RuntimeException failure) {
+        LOG.atWarn().addKeyValue("providerOperation", operation)
+                .addKeyValue("exceptionClass", failure.getClass().getName())
+                .log("Unexpected Realtime provider failure");
     }
 
     private String clear() {

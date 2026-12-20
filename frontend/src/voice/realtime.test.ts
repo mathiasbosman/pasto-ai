@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RealtimeSession } from './realtime'
 
 const closeAudio = vi.fn()
@@ -83,4 +83,46 @@ it('ends idle sessions without waiting for the peer to disconnect', async () => 
   await vi.advanceTimersByTimeAsync(15000)
   expect(events.ended).toHaveBeenCalledWith('Idle', expect.stringContaining('inactivity'))
   expect(track.stop).toHaveBeenCalledOnce()
+})
+
+describe('Realtime session startup errors', () => {
+  async function showError(response: Response) {
+    const { session, track, closePeer, events } = setup()
+    vi.mocked(fetch).mockResolvedValueOnce(response)
+    await session.start('')
+    expect(events.ended).toHaveBeenCalledExactlyOnceWith('Error', expect.any(String))
+    expect(track.stop).toHaveBeenCalledOnce()
+    expect(closePeer).toHaveBeenCalledOnce()
+    return events.ended.mock.calls[0][1] as string
+  }
+
+  it.each([
+    ['provider_credentials', 'OPENAI_API_KEY'],
+    ['provider_configuration', 'PASTO_TRANSCRIPTION'],
+    ['provider_offer_rejected', 'up-to-date browser'],
+    ['provider_rate_limit', 'Wait a moment'],
+    ['provider_quota', 'billing'],
+    ['provider_network', 'outbound HTTPS'],
+  ])('shows a next step for %s', async (code, guidance) => {
+    const response = Response.json({ code, message: 'private provider content' }, { status: 502 })
+    const message = await showError(response)
+    expect(message).toContain(guidance)
+    expect(message).not.toContain('private provider content')
+  })
+
+  it.each(['unknown', 'toString', 'private content'])('falls back for an unrecognized code (%s)', async code => {
+    const response = Response.json({ code }, { status: 502 })
+    await expect(showError(response)).resolves.toContain('check the server logs')
+  })
+
+  it('handles a non-JSON or malformed gateway response', async () => {
+    await expect(showError(new Response('<html>', { status: 502 }))).resolves.toContain('check the server logs')
+    const malformed = new Response('{', { status: 502, headers: { 'Content-Type': 'application/json' } })
+    await expect(showError(malformed)).resolves.toContain('check the server logs')
+  })
+
+  it('distinguishes upstream timeouts from the app’s hourly limit', async () => {
+    await expect(showError(new Response(null, { status: 504 }))).resolves.toContain('OpenAI took too long')
+    await expect(showError(new Response(null, { status: 429 }))).resolves.toContain('Hourly session limit')
+  })
 })
