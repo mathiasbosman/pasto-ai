@@ -18,7 +18,7 @@ class OpenAiRealtimeTest {
         var builder = RestClient.builder().baseUrl("https://api.openai.com/v1/realtime");
         var server = MockRestServiceServer.bindTo(builder).build();
         var provider = new OpenAiRealtime(builder.build(),
-                new VoiceSettings("model", "marin", "gpt-transcribe", "prompt", 30, 20, 2), "permanent");
+                new VoiceSettings("model", "marin", "gpt-transcribe", "prompt", 30, 20, 2), org.mockito.Mockito.mock(McpService.class), "permanent");
         server.expect(requestTo("https://api.openai.com/v1/realtime/client_secrets"))
                 .andExpect(header("Authorization", "Bearer permanent"))
                 .andExpect(jsonPath("$.expires_after.seconds").value(30))

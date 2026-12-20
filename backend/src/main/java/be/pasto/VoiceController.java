@@ -44,18 +44,18 @@ class VoiceController {
         var offer = new String(bytes, StandardCharsets.UTF_8);
         if (!offer.startsWith("v=0\r\n") || !offer.contains("\r\nm=audio ") || !offer.contains("\r\nm=application ")
                 || offer.contains("\r\nm=video ")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        return sessions.start(id, offer);
+        return sessions.start(id, offer, request.getSession());
     }
 
     @PostMapping("/sessions/{id}/activity")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void activity(@PathVariable UUID id) {
-        sessions.activity(id);
+    void activity(@PathVariable UUID id, HttpServletRequest request) {
+        sessions.activity(id, request.getSession().getId());
     }
 
     @PostMapping("/sessions/{id}/end")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void end(@PathVariable UUID id) {
-        sessions.end(id);
+    void end(@PathVariable UUID id, HttpServletRequest request) {
+        sessions.end(id, request.getSession().getId());
     }
 }

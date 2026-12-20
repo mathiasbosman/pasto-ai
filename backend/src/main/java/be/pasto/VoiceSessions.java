@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.UUID;
 
 import jakarta.annotation.PreDestroy;
+import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -21,6 +22,9 @@ class VoiceSessions {
     private final Clock clock;
     private final LinkedHashMap<UUID, Instant> starts = new LinkedHashMap<>();
     private UUID active;
+    private String owner;
+    private int toolRuns;
+    private boolean runningTool;
     private String callId;
     private Instant deadline;
     private Instant idleDeadline;
@@ -31,7 +35,12 @@ class VoiceSessions {
         this.clock = clock;
     }
 
-    private synchronized void reserve(UUID id) {
+    private synchronized void reserve(UUID id, HttpSession session) {
+        try {
+            session.getCreationTime();
+        } catch (IllegalStateException failure) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
         if (!provider.configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         if (active != null) throw new ResponseStatusException(HttpStatus.CONFLICT);
         var now = clock.instant();
@@ -45,19 +54,22 @@ class VoiceSessions {
         }
         starts.put(id, now);
         active = id;
+        owner = session.getId();
+        toolRuns = 0;
+        runningTool = false;
         deadline = now.plusSeconds(settings.maxSeconds());
         idleDeadline = now.plusSeconds(settings.idleSeconds());
     }
 
-    String start(UUID id, String offer) {
-        reserve(id);
+    String start(UUID id, String offer, HttpSession session) {
+        reserve(id, session);
         VoiceProvider.Call call;
         try {
             call = provider.connect(offer);
         } catch (RuntimeException failure) {
             // Provider exceptions can contain sensitive response bodies.
             LOG.warn("Realtime negotiation failed");
-            end(id);
+            end(id, session.getId());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY);
         }
         synchronized (this) {
@@ -68,7 +80,7 @@ class VoiceSessions {
         }
         // The user may have cancelled while the HTTP exchange was in progress.
         hangUp(call.id());
-        end(id);
+        end(id, session.getId());
         throw new ResponseStatusException(HttpStatus.GONE);
     }
 
@@ -77,18 +89,35 @@ class VoiceSessions {
         return !now.isBefore(deadline) || !now.isBefore(idleDeadline);
     }
 
-    synchronized void activity(UUID id) {
-        if (!id.equals(active) || expired()) throw new ResponseStatusException(HttpStatus.GONE);
+    synchronized void requireActive(UUID id, String owner) {
+        if (!belongsTo(id, owner) || expired() || callId == null) throw new ResponseStatusException(HttpStatus.GONE);
+    }
+
+    private boolean belongsTo(UUID id, String owner) {
+        return id.equals(active) && owner.equals(this.owner);
+    }
+
+    synchronized void activity(UUID id, String owner) {
+        requireActive(id, owner);
         idleDeadline = clock.instant().plusSeconds(settings.idleSeconds());
     }
 
-    void end(UUID id) {
+    synchronized void beginToolRun(UUID id, String owner) {
+        requireActive(id, owner);
+        if (runningTool || toolRuns >= 12) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+        runningTool = true;
+        toolRuns++;
+    }
+
+    synchronized void finishToolRun(UUID id, String owner) {
+        if (belongsTo(id, owner)) runningTool = false;
+    }
+
+    void end(UUID id, String owner) {
         String previous;
         synchronized (this) {
-            if (!id.equals(active)) return;
-            previous = callId;
-            active = null;
-            callId = null;
+            if (!belongsTo(id, owner)) return;
+            previous = clear();
         }
         if (previous != null) hangUp(previous);
     }
@@ -101,22 +130,39 @@ class VoiceSessions {
         }
     }
 
+    private String clear() {
+        String previous = callId;
+        active = null;
+        owner = null;
+        callId = null;
+        return previous;
+    }
+
+    void endOwnedBy(String sessionId) {
+        String previous;
+        synchronized (this) {
+            if (!sessionId.equals(owner)) return;
+            previous = clear();
+        }
+        if (previous != null) hangUp(previous);
+    }
+
     @Scheduled(fixedDelay = 1000)
     void expire() {
-        UUID id;
+        String previous;
         synchronized (this) {
             if (active == null || !expired()) return;
-            id = active;
+            previous = clear();
         }
-        end(id);
+        if (previous != null) hangUp(previous);
     }
 
     @PreDestroy
     void shutdown() {
-        UUID id;
+        String previous;
         synchronized (this) {
-            id = active;
+            previous = clear();
         }
-        if (id != null) end(id);
+        if (previous != null) hangUp(previous);
     }
 }

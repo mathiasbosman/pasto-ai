@@ -1,5 +1,6 @@
 import { AudioGraph } from './audio'
 import { Conversation } from './events'
+import { completedCalls, ToolRelay } from './tools'
 import type { Config, Levels, Phase, Session, SessionEvents } from './types'
 
 const errors: Record<number, string> = {
@@ -18,6 +19,7 @@ export class RealtimeSession implements Session {
   private audio?: AudioGraph
   private stream?: MediaStream
   private conversation: Conversation
+  private tools = new ToolRelay()
   private path?: string
   private timer?: number
   private started = 0
@@ -85,8 +87,19 @@ export class RealtimeSession implements Session {
         try {
           const event = JSON.parse(data)
           if (event.type === 'session.created') this.ready = true
+          if (event.type === 'input_audio_buffer.speech_started') {
+            this.tools.interrupt()
+            this.events.visualization?.(null)
+          }
+          const calls = event.type === 'response.done' && event.response ? completedCalls(event.response) : []
           const wasActive = this.conversation.active
-          this.conversation.receive(event)
+          this.conversation.receive(event, calls.length > 0)
+          if (calls.length > 0) {
+            void this.tools.respond(calls, this.runTool, this.send, view => this.events.visualization?.(view))
+              .then(continued => {
+                if (!this.stopped && !continued) this.conversation.toolsFinished()
+              })
+          }
           if (wasActive || this.conversation.active) this.lastActivity = Date.now()
         } catch { this.finish('Error', 'Unexpected voice service response.') }
       }
@@ -110,6 +123,24 @@ export class RealtimeSession implements Session {
     }
   }
 
+  private runTool = async (name: string) => {
+    if (this.stopped || !this.path) throw new Error()
+    const response = await this.post('/tools/' + encodeURIComponent(name))
+    if (!response.ok) throw new Error()
+    return response.json()
+  }
+
+  private send = (event: object) => {
+    if (this.stopped || this.channel?.readyState !== 'open') return false
+    try {
+      this.channel.send(JSON.stringify(event))
+      return true
+    } catch {
+      this.disconnected()
+      return false
+    }
+  }
+
   private checkLimits = () => {
     const now = Date.now()
     if (this.conversation.active) this.lastActivity = now
@@ -130,6 +161,7 @@ export class RealtimeSession implements Session {
 
   stop() {
     if (this.stopped) return
+    this.tools.stop()
     this.controller.abort()
     window.clearInterval(this.timer)
     this.stream?.getTracks().forEach(track => track.stop())

@@ -1,3 +1,5 @@
+import type { Visualization } from '../visual/data'
+
 export const phases = ['Idle', 'Connecting', 'Listening', 'Thinking', 'Speaking', 'Error', 'Disconnected'] as const
 export type Phase = typeof phases[number]
 
@@ -21,4 +23,5 @@ export interface SessionEvents {
   phase(state: Phase): void
   transcript(line: Line, append: boolean): void
   ended(state: Phase, message: string): void
+  visualization?(view: Visualization | null): void
 }

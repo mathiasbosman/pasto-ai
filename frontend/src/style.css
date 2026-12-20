@@ -136,3 +136,23 @@ button.row:hover, .row svg, .lines b { color: #69eaff }
   .sub { margin-top: 3px }
   .message { padding-top: 0 }
 }
+
+.data-panel { right: auto; left: var(--side); top: 28%; width: min(255px, 28vw); z-index: 15 }
+.data-panel h2 { overflow-wrap: anywhere }
+.data-panel svg, .flows strong { color: #69eaff }
+.reading { color: #e8faff; font-size: 30px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.reading span, .range { color: #9eb4c9; font-size: 12px }
+.range { display: flex; justify-content: space-between }
+.data-panel progress { width: 100%; height: 7px; border: 0; border-radius: 6px; background: #193342; accent-color: #69eaff }
+.data-panel progress::-webkit-progress-bar { border-radius: 6px; background: #193342 }
+.data-panel progress::-webkit-progress-value { border-radius: 6px; background: #69eaff }
+.flows li { margin: 8px 0; overflow-wrap: anywhere }
+.integration-settings { margin-top: 16px }
+.integration-settings h3 { font-weight: 650 }
+.integration-settings li { font-size: 12px; overflow-wrap: anywhere; padding: 3px 0 }
+.integration-settings li span { color: #9eb4c9 }
+.test-integration { color: #69eaff; flex-shrink: 0; font-size: 12px }
+.test-integration:disabled { opacity: .60 }
+@media (max-width: 760px) {
+  .data-panel { top: calc(var(--top) + 52px); width: min(255px, 77vw); max-height: 34dvh }
+}

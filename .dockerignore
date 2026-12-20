@@ -22,3 +22,5 @@ frontend/*
 **/target
 **/dist
 **/.git
+!LICENSE
+**/*.local.json

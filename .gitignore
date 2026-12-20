@@ -1,5 +1,6 @@
 .idea/
 .vscode/
+.codex/
 *.iml
 .DS_Store
 .env
@@ -11,3 +12,4 @@ dist/
 target/
 coverage/
 *.tsbuildinfo
+*.local.json

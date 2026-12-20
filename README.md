@@ -69,16 +69,20 @@ The CI workflow runs frontend lint, tests and build, the Java verification lifec
 
 ## Private HTTPS deployment
 
-Docker Compose can run on the Debian docker-services VM with a CPU alone. Build from the repository root or use it as the Dockhand stack build context. Supply the private variables in a restricted stack environment. Docker operators with container inspection access can see environment variables.
+Docker Compose runs on a Docker host with a CPU alone. Use the repository root as the build context and supply private variables through your deployment environment. Docker operators with container inspection access can see environment variables.
 
 1. Keep the service private. The default mapping is suitable for a reverse proxy running on the same host. A containerized proxy can instead share a private Docker network and target `pasto:8080`. A separate proxy host requires an explicitly restricted route and firewall rules. A remote browser cannot reach the default loopback binding.
 2. Serve the root path on one dedicated HTTPS origin with a trusted certificate. Proxy all paths, including login, assets and API. Do not cache authenticated responses or record request bodies. Preserve the external Host and replace untrusted forwarded headers with the external scheme, host and port. Set `PASTO_FORWARD_HEADERS=framework` only when direct untrusted access to the backend is blocked. Rate-limit sign-in attempts at the proxy.
 3. Allow the server outbound HTTPS to OpenAI and the client outbound WebRTC connectivity. The proxy handles signaling over HTTP. Media flows between the browser and OpenAI. [Microphone access requires a secure context](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) such as HTTPS or localhost.
 4. Sign in, verify the demo, then test a short authorized call with a headset. Check both speech directions, interruption, mute and the browser capture indicator after ending. The authenticated health endpoint is `GET /actuator/health`.
 
+## MCP integrations
+
+Configure optional, read-only MCP readings in a private server-side file. Test connectivity and discover tools from Settings, then approve individual tools in the file. Pasto can show the resulting data next to the orb during a conversation. [Integration setup and Home Assistant example](docs/mcp.md)
+
 ## Architecture and privacy
 
-- Spring Boot 3.5.16 serves the Vite build, form authentication, session cookies, CSRF protection, same-origin checks, security headers and health. Only the sign-in page and its assets are public. The session cookie is HTTP-only and SameSite Strict. The sign-in session expires after 12 hours of HTTP inactivity.
+- Spring Boot 3.5.16 serves the Vite build, form authentication, session cookies, CSRF protection, same-origin checks, security headers and health. Only the sign-in page and its assets are public. The session cookie is HTTP-only and SameSite Strict. The sign-in session expires after 12 hours of HTTP inactivity. Logout or HTTP session expiry also ends the voice call owned by that session. Sign-in accepts a burst of five attempts and replenishes one attempt every 12 seconds across the server.
 - `GET /api/config` returns the CSRF token, model and voice names, limits and a configured flag. This flag indicates key presence. It does not probe OpenAI.
 - After an explicit start, the browser creates a WebRTC audio track and data channel. It posts an SDP offer of at most 64 KiB to `/api/sessions/{uuid}` with the CSRF header. The server reserves the single active slot, creates a [30-second client secret](https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create/) and immediately redeems it at [Realtime calls](https://developers.openai.com/api/reference/resources/realtime/subresources/calls/methods/create/). The browser receives the SDP answer only. The server retains the provider call ID for [hangup](https://developers.openai.com/api/reference/resources/realtime/subresources/calls/methods/hangup/).
 - The browser sends empty authenticated POSTs to the session's `/activity` path during speech and playback, and `/end` on termination. The server checks expiry once a second. Both ends enforce time limits. The client closes media tracks, the data channel, peer and AudioContext on cancellation, failure, navigation or end.
@@ -90,4 +94,8 @@ Docker Compose can run on the Debian docker-services VM with a CPU alone. Build 
 
 This version is for one trusted owner and one server process. Session state, login sessions and rate limits reset on restart. Activity reporting relies on the browser. Background throttling or network interruptions can end a call. Provider hangup is best effort if connectivity fails. Use separate provider-side usage controls and monitor costs. Local session limits do not guarantee a monetary cap.
 
-Model availability, transcription quality, latency and network reachability depend on the OpenAI project and browser. Failed calls require manual restart. The app has no home automation, private knowledge, wake word, persistent memory, calendar, notifications or local inference integrations.
+Model availability, transcription quality, latency and network reachability depend on the OpenAI project and browser. Failed calls require manual restart. Home Assistant support reads approved numeric sensor data. Device actions, persistent memory, calendar, notifications, wake word, private knowledge and local inference are outside the current scope.
+
+## License
+
+[MIT](LICENSE)

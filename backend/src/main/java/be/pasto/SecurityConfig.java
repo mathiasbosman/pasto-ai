@@ -1,6 +1,12 @@
 package be.pasto;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionListener;
+import org.springframework.boot.web.servlet.ServletListenerRegistrationBean;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -28,13 +34,27 @@ class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http) throws Exception {
+    ServletListenerRegistrationBean<HttpSessionListener> sessionListener(VoiceSessions sessions) {
+        return new ServletListenerRegistrationBean<>(new HttpSessionListener() {
+            @Override
+            public void sessionDestroyed(HttpSessionEvent event) {
+                sessions.endOwnedBy(event.getSession().getId());
+            }
+        });
+    }
+
+    @Bean
+    SecurityFilterChain security(HttpSecurity http, Clock clock, VoiceSessions sessions) throws Exception {
         return http
                 .authorizeHttpRequests(auth -> auth.requestMatchers("/login", "/login.css", "/pasto.svg").permitAll()
                         .anyRequest().authenticated())
                 .cors(cors -> cors.configurationSource(request -> new CorsConfiguration()))
                 .formLogin(form -> form.loginPage("/login").defaultSuccessUrl("/", true).permitAll())
-                .logout(logout -> logout.logoutSuccessUrl("/login"))
+                .addFilterBefore(new LoginThrottle(clock), UsernamePasswordAuthenticationFilter.class)
+                .logout(logout -> logout.addLogoutHandler((request, response, auth) -> {
+                    var session = request.getSession(false);
+                    if (session != null) sessions.endOwnedBy(session.getId());
+                }).logoutSuccessUrl("/login"))
                 .exceptionHandling(errors -> errors.defaultAuthenticationEntryPointFor(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
                         PathPatternRequestMatcher.withDefaults().matcher("/api/**")))

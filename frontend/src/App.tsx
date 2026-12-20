@@ -4,6 +4,8 @@ import {
   PhoneOff, Play, Settings2, Square, X,
 } from 'lucide-react'
 import Orb from './visual/Orb'
+import VisualizationPanel from './visual/VisualizationPanel'
+import Integrations from './Integrations'
 import { phases, type Line } from './voice/types'
 import { useVoice } from './voice/useVoice'
 
@@ -140,6 +142,7 @@ function App() {
       {(notice || voice.message) && <p role="alert" className="message">{notice || voice.message}</p>}
     </section>
 
+    {voice.visualization && <VisualizationPanel view={voice.visualization} dismiss={voice.dismissVisualization} />}
     {panel && <aside ref={dialog} className={'panel ' + (panel === 'Microphone' ? 'devices' : '')} aria-label={panel}>
       <div className="flex items-center justify-between">
         <h2>{panel}</h2><button className="close" aria-label="Close" onClick={() => setPanel(null)}><X size={18}/></button>
@@ -156,6 +159,7 @@ function App() {
           <div className="row">Voice<span>{voice.config?.voice ?? '—'}</span></div>
           <div className="row">Model<span>{voice.config?.model ?? '—'}</span></div>
           {!voice.config?.configured && <p>Voice is unavailable. You can explore the animations in demo mode.</p>}
+          {voice.config && <Integrations csrf={voice.config.csrf}/>}
           {voice.config && <form method="post" action="/logout" onSubmit={() => voice.end()}>
             <input type="hidden" name="_csrf" value={voice.config.csrf}/>
             <button className="row w-full">Sign out<LogOut size={17}/></button>

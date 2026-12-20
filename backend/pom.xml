@@ -11,6 +11,11 @@
   <version>0.1.0</version>
   <properties>
     <java.version>21</java.version>
+    <jackson-bom.version>2.21.10</jackson-bom.version>
+    <tomcat.version>10.1.63</tomcat.version>
+    <httpclient5.version>5.6.6</httpclient5.version>
+    <httpcore5.version>5.4.4</httpcore5.version>
+    <log4j2.version>2.26.1</log4j2.version>
   </properties>
   <dependencies>
     <dependency>
@@ -28,6 +33,10 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.httpcomponents.client5</groupId>
+      <artifactId>httpclient5</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>

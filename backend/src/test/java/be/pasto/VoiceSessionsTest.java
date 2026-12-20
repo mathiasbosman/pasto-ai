@@ -16,6 +16,7 @@ import static org.mockito.Mockito.*;
 class VoiceSessionsTest {
     private final VoiceProvider provider = mock(VoiceProvider.class);
     private final Clock clock = mock(Clock.class);
+    private final org.springframework.mock.web.MockHttpSession owner = new org.springframework.mock.web.MockHttpSession();
     private final UUID id = UUID.randomUUID();
     private final VoiceSessions sessions = new VoiceSessions(provider,
             new VoiceSettings("model", "voice", "", "prompt", 30, 20, 2), clock);
@@ -34,23 +35,23 @@ class VoiceSessionsTest {
 
     @Test
     void limitsAttemptsAcrossSessionsAndResetsAfterAnHour() {
-        assertThat(sessions.start(id, "offer")).isEqualTo("answer");
-        sessions.end(UUID.randomUUID());
-        assertRejected(HttpStatus.CONFLICT, () -> sessions.start(UUID.randomUUID(), "offer"));
-        sessions.end(id);
-        sessions.start(UUID.randomUUID(), "offer");
+        assertThat(sessions.start(id, "offer", owner)).isEqualTo("answer");
+        sessions.end(UUID.randomUUID(), owner.getId());
+        assertRejected(HttpStatus.CONFLICT, () -> sessions.start(UUID.randomUUID(), "offer", owner));
+        sessions.end(id, owner.getId());
+        sessions.start(UUID.randomUUID(), "offer", owner);
         sessions.shutdown();
-        assertRejected(HttpStatus.TOO_MANY_REQUESTS, () -> sessions.start(UUID.randomUUID(), "offer"));
+        assertRejected(HttpStatus.TOO_MANY_REQUESTS, () -> sessions.start(UUID.randomUUID(), "offer", owner));
         when(clock.instant()).thenReturn(Instant.ofEpochSecond(3600));
-        sessions.start(id, "offer");
+        sessions.start(id, "offer", owner);
         verify(provider, times(3)).connect("offer");
     }
 
     @Test
     void activityCannotExtendAbsoluteDeadline() {
-        sessions.start(id, "offer");
+        sessions.start(id, "offer", owner);
         when(clock.instant()).thenReturn(Instant.ofEpochSecond(14));
-        sessions.activity(id);
+        sessions.activity(id, owner.getId());
         when(clock.instant()).thenReturn(Instant.ofEpochSecond(20));
         sessions.expire();
         verify(provider, never()).hangUp(any());
@@ -58,12 +59,12 @@ class VoiceSessionsTest {
         sessions.expire();
         sessions.expire();
         verify(provider).hangUp("call");
-        assertRejected(HttpStatus.GONE, () -> sessions.activity(id));
+        assertRejected(HttpStatus.GONE, () -> sessions.activity(id, owner.getId()));
     }
 
     @Test
     void abandonedSessionTimesOut() {
-        sessions.start(id, "offer");
+        sessions.start(id, "offer", owner);
         when(clock.instant()).thenReturn(Instant.ofEpochSecond(20));
         sessions.expire();
         verify(provider).hangUp("call");
@@ -72,18 +73,18 @@ class VoiceSessionsTest {
     @Test
     void handlesCancellationDuringNegotiation() {
         when(provider.connect("offer")).thenAnswer(invocation -> {
-            sessions.end(id);
-            assertRejected(HttpStatus.CONFLICT, () -> sessions.start(id, "offer"));
+            sessions.end(id, owner.getId());
+            assertRejected(HttpStatus.CONFLICT, () -> sessions.start(id, "offer", owner));
             return new VoiceProvider.Call("late-call", "answer");
         });
-        assertRejected(HttpStatus.GONE, () -> sessions.start(id, "offer"));
+        assertRejected(HttpStatus.GONE, () -> sessions.start(id, "offer", owner));
         verify(provider).hangUp("late-call");
     }
 
     @Test
     void providerErrorsDoNotLeakOrBlockRetry() {
         when(provider.connect("bad")).thenThrow(new IllegalArgumentException("sensitive provider body"));
-        assertRejected(HttpStatus.BAD_GATEWAY, () -> sessions.start(id, "bad"));
-        assertThat(sessions.start(UUID.randomUUID(), "offer")).isEqualTo("answer");
+        assertRejected(HttpStatus.BAD_GATEWAY, () -> sessions.start(id, "bad", owner));
+        assertThat(sessions.start(UUID.randomUUID(), "offer", owner)).isEqualTo("answer");
     }
 }

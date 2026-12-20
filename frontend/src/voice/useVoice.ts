@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { updateLines } from './events'
+import type { Visualization } from '../visual/data'
 import { RealtimeSession } from './realtime'
 import type { Config, Levels, Line, Phase, Session } from './types'
 
@@ -13,6 +14,7 @@ export function useVoice() {
   const [live, setLive] = useState(false)
   const [muted, setMuted] = useState(false)
   const [message, setMessage] = useState('')
+  const [visualization, setVisualization] = useState<Visualization | null>(null)
   const [lines, setLines] = useState<Line[]>([])
   const [levels] = useState<Levels>({ input: 0, output: 0 })
   const current = useRef<Session | null>(null)
@@ -38,6 +40,7 @@ export function useVoice() {
       setLive(false)
       setPhase('Idle')
       setLines([])
+      setVisualization(null)
     }
     window.addEventListener('pagehide', onPageHide)
     return () => {
@@ -61,6 +64,12 @@ export function useVoice() {
     return () => clearTimeout(timer)
   }, [auto])
 
+  useEffect(() => {
+    if (!visualization) return
+    const timer = window.setTimeout(() => setVisualization(null), 30000)
+    return () => clearTimeout(timer)
+  }, [visualization])
+
   function end(state: Phase = 'Idle', reason = '') {
     current.current?.stop()
     current.current = null
@@ -71,6 +80,7 @@ export function useVoice() {
     setPhase(state)
     setMessage(reason)
     setLines([])
+    setVisualization(null)
   }
 
   function start(device: string) {
@@ -86,6 +96,7 @@ export function useVoice() {
       phase: setPhase,
       transcript: (line, append) => setLines(previous => updateLines(previous, line, append)),
       ended: end,
+      visualization: setVisualization,
     })
     current.current = session
     void session.start(device)
@@ -109,5 +120,5 @@ export function useVoice() {
     setAuto(value === 'Auto')
     if (value !== 'Auto') setPhase(value as Phase)
   }
-  return { config, phase, lines, message, live, muted, demo, auto, levels, end, start, toggleMute, startDemo, preview }
+  return { config, phase, lines, visualization, dismissVisualization: () => setVisualization(null), message, live, muted, demo, auto, levels, end, start, toggleMute, startDemo, preview }
 }

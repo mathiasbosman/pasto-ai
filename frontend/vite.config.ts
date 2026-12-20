@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     assetsInlineLimit: 0,
+    license: { fileName: 'THIRD-PARTY-NOTICES.md' },
     rollupOptions: {
       output: {
         manualChunks(id) {

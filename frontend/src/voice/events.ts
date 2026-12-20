@@ -24,12 +24,23 @@ export class Conversation {
 
   get active() { return this.playing || this.talking }
 
-  receive(event: RealtimeEvent) {
+  toolsFinished() {
+    if (!this.talking && !this.playing && this.waitingForTools) {
+      this.waitingForTools = false
+      this.generating = false
+      this.events.phase('Listening')
+    }
+  }
+
+  private waitingForTools = false
+
+  receive(event: RealtimeEvent, waitingForTools = false) {
     switch (event.type) {
       case 'session.created':
         break
       case 'input_audio_buffer.speech_started':
         this.talking = true
+        this.waitingForTools = false
         this.playing = this.generating = false
         if (event.item_id) this.events.transcript({ id: event.item_id, speaker: 'You', text: '' }, false)
         break
@@ -38,6 +49,7 @@ export class Conversation {
         this.generating = true
         break
       case 'response.created':
+        this.waitingForTools = false
         this.generating = true
         break
       case 'output_audio_buffer.started':
@@ -48,7 +60,8 @@ export class Conversation {
         this.playing = false
         break
       case 'response.done':
-        this.generating = false
+        this.waitingForTools = waitingForTools
+        this.generating = waitingForTools
         if (event.response?.status === 'failed') {
           return this.events.ended('Error', 'Pasto could not respond. Please reconnect.')
         }
