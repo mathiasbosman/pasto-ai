@@ -1,0 +1,142 @@
+import { AudioGraph } from './audio'
+import { Conversation } from './events'
+import type { Config, Levels, Phase, Session, SessionEvents } from './types'
+
+const errors: Record<number, string> = {
+  401: 'Sign in again to start a session.',
+  403: 'Sign in again to start a session.',
+  409: 'A session is already running. End it before reconnecting.',
+  410: 'Session expired.',
+  429: 'Hourly session limit reached. Try again later.',
+  503: 'Voice is not configured. Try demo mode.',
+}
+
+export class RealtimeSession implements Session {
+  private controller = new AbortController()
+  private peer?: RTCPeerConnection
+  private channel?: RTCDataChannel
+  private audio?: AudioGraph
+  private stream?: MediaStream
+  private conversation: Conversation
+  private path?: string
+  private timer?: number
+  private started = 0
+  private ready = false
+  private lastActivity = 0
+  private lastReport = 0
+
+  constructor(private config: Config, private levels: Levels, private events: SessionEvents) {
+    this.conversation = new Conversation(events)
+  }
+
+  private get stopped() { return this.controller.signal.aborted }
+
+  private post(suffix: string, body?: string) {
+    const ending = suffix === '/end'
+    return fetch(this.path + suffix, {
+      method: 'POST', body, keepalive: ending, redirect: 'error',
+      signal: ending ? undefined : this.controller.signal,
+      headers: { 'X-CSRF-TOKEN': this.config.csrf, 'Content-Type': 'application/sdp' },
+    })
+  }
+
+  private finish = (phase: Phase, message: string) => {
+    if (this.stopped) return
+    this.stop()
+    this.events.ended(phase, message)
+  }
+
+  private disconnected = () => this.finish('Disconnected', 'Connection lost. Start a new session to reconnect.')
+
+  async start(device: string) {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      this.finish('Error', 'Microphone access requires HTTPS or localhost.')
+      return
+    }
+    try {
+      this.audio = new AudioGraph(this.levels)
+      await this.audio.resume()
+      if (this.stopped) return
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: device ? { exact: device } : undefined, echoCancellation: true, noiseSuppression: true },
+      })
+      if (this.stopped) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+      this.stream = stream
+      this.audio.attach(stream, 'input')
+      const track = stream.getAudioTracks()[0]
+      track.onended = () => this.finish('Disconnected', 'Microphone disconnected.')
+      const peer = this.peer = new RTCPeerConnection()
+      peer.addTrack(track, stream)
+      peer.ontrack = ({ track }) => {
+        if (this.stopped) return
+        track.onended = this.disconnected
+        this.audio?.attach(new MediaStream([track]), 'output')
+      }
+      peer.onconnectionstatechange = () => {
+        if (['disconnected', 'failed', 'closed'].includes(peer.connectionState)) this.disconnected()
+      }
+      const channel = this.channel = peer.createDataChannel('oai-events')
+      channel.onclose = channel.onerror = this.disconnected
+      channel.onmessage = ({ data }) => {
+        if (this.stopped) return
+        try {
+          const event = JSON.parse(data)
+          if (event.type === 'session.created') this.ready = true
+          const wasActive = this.conversation.active
+          this.conversation.receive(event)
+          if (wasActive || this.conversation.active) this.lastActivity = Date.now()
+        } catch { this.finish('Error', 'Unexpected voice service response.') }
+      }
+      this.started = this.lastActivity = this.lastReport = Date.now()
+      this.timer = window.setInterval(this.checkLimits, 1000)
+      const offer = await peer.createOffer()
+      await peer.setLocalDescription(offer)
+      if (this.stopped) return
+      this.path = '/api/sessions/' + crypto.randomUUID()
+      const answer = await this.post('', offer.sdp)
+      if (!answer.ok) {
+        this.finish('Error', errors[answer.status] ?? 'Voice service unavailable. Try again or use demo mode.')
+        return
+      }
+      await peer.setRemoteDescription({ type: 'answer', sdp: await answer.text() })
+    } catch (error) {
+      const reason = error instanceof DOMException ? error.name : ''
+      this.finish('Error', reason === 'NotAllowedError' ? 'Allow microphone access in browser settings.'
+        : ['NotFoundError', 'NotReadableError', 'OverconstrainedError'].includes(reason)
+          ? 'Microphone unavailable. Check your input device.' : 'Unable to connect. Check your network and audio device.')
+    }
+  }
+
+  private checkLimits = () => {
+    const now = Date.now()
+    if (this.conversation.active) this.lastActivity = now
+    if (now - this.started >= this.config.maxSeconds * 1000) return this.finish('Idle', 'Session time limit reached.')
+    if (!this.ready && now - this.started >= 30000) return this.finish('Error', 'Connection timed out.')
+    if (now - this.lastActivity >= this.config.idleSeconds * 1000) return this.finish('Idle', 'Session ended due to inactivity.')
+    if (this.ready && this.lastActivity > this.lastReport && now - this.lastReport >= 4000) {
+      this.lastReport = now
+      void this.post('/activity').then(response => {
+        if (!response.ok) this.finish('Disconnected', errors[response.status] ?? 'Session ended.')
+      }).catch(this.disconnected)
+    }
+  }
+
+  mute(muted: boolean) {
+    this.stream?.getAudioTracks().forEach(track => { track.enabled = !muted })
+  }
+
+  stop() {
+    if (this.stopped) return
+    this.controller.abort()
+    window.clearInterval(this.timer)
+    this.stream?.getTracks().forEach(track => track.stop())
+    this.peer?.getReceivers().forEach(receiver => receiver.track.stop())
+    this.channel?.close()
+    this.peer?.close()
+    this.audio?.close()
+    if (this.path) void this.post('/end').catch(() => {})
+  }
+}

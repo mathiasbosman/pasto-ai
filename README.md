@@ -1,1 +1,93 @@
-# pasto-ai
+# PASTO
+
+A self-hosted, single-owner voice assistant for a secondary monitor. The idle screen and demo run locally. Voice sessions use OpenAI Realtime over WebRTC and default to Belgian Dutch. The UI is in English.
+
+![PASTO idle screen at 1920 × 1080](docs/pasto.jpg)
+
+## Run with Docker Compose
+
+From the repository root, create a private local configuration.
+
+```sh
+umask 077
+cp .env.example .env
+```
+
+Set `PASTO_PASSWORD` in `.env` to a unique, randomly generated password of at least 12 characters and at most 72 UTF-8 bytes. Leave `OPENAI_API_KEY` empty to try the demo. For voice, use a dedicated OpenAI project key with access to the configured models and the Realtime endpoints. Keep both values out of the frontend, Git and build arguments.
+
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+```
+
+Open [localhost](http://localhost:8080) and enter your password. Settings includes sign-out. Use `docker compose down` to stop. After editing the environment, run `docker compose up -d` again to recreate the service. Configuration lives in the host's private environment file. There is no database or volume to initialize.
+
+- **Demo mode** cycles through simulated states without microphone access, an OpenAI key or an AI connection. Select a state to hold it. The transcript contains a labeled sample. Exit demo to return to idle.
+- **Start session** requests microphone permission and starts a potentially billable call. Speak when Listening appears. Speak over Pasto to interrupt. Mute disables the outgoing audio track while retaining the device. End session releases the device and clears the transcript.
+- **Default microphone** selects a browser input. Some browsers hide device names until permission has been given. End the current session to change input.
+- The upper-right controls toggle the transcript, settings and fullscreen where available. Reduced motion follows the OS and can also be enabled locally. The browser uses a simpler SVG visualization without WebGL 2.
+
+## Development
+
+Use Java 21, Maven 3.9, Node 24 and npm. Set `JAVA_HOME` to a JDK 21 installation. Maven does not read Compose's `.env` file. Export backend variables in the server terminal only.
+
+```sh
+cd frontend
+npm ci
+npm run lint
+npm test
+npm run build
+cd ../backend
+mvn clean verify
+# Enter your chosen login password at the hidden prompt (Bash or Zsh).
+read -rs PASTO_PASSWORD
+export PASTO_PASSWORD
+java -jar target/pasto-0.1.0.jar
+```
+
+The packaged application serves the compiled UI at [localhost:8080](http://localhost:8080). Build the frontend before packaging the jar. For iteration use `mvn spring-boot:run` in `backend/` and `npm run dev` in `frontend/` in separate terminals. Open [127.0.0.1:5173](http://127.0.0.1:5173). Vite proxies login, logout and API requests to port 8080 with the original host. Use Vite only for local development. Its source assets are public to local clients. Spring protects the packaged UI and API.
+
+The CI workflow runs frontend lint, tests and build, the Java verification lifecycle and a multi-stage Docker build. Tests use synthetic inputs and provider fixtures. No paid session or physical microphone is required.
+
+## Configuration
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `PASTO_PASSWORD` | required | Single owner password, hashed with BCrypt on startup. The login form supplies the fixed username `pasto`. |
+| `OPENAI_API_KEY` | empty | Server-only API key. Empty disables real calls. |
+| `PASTO_MODEL` | `gpt-realtime-2.1` | Realtime speech-to-speech model supported by your project. |
+| `PASTO_VOICE` | `marin` | Compatible built-in output voice. |
+| `PASTO_INSTRUCTIONS` | [built-in prompt](backend/src/main/resources/application.yml) | Full replacement for Pasto's instructions. Do not put secrets in it. |
+| `PASTO_TRANSCRIPTION` | `gpt-transcribe` | Input transcription with the Dutch language hint. Set empty to disable input transcription. Use a model compatible with server VAD and the languages array. |
+| `PASTO_MAX_SECONDS` | 900 | Absolute session limit, 30–3600 seconds. |
+| `PASTO_IDLE_SECONDS` | 120 | Inactivity limit, 15–3600 seconds. |
+| `PASTO_STARTS_PER_HOUR` | 10 | Rolling hourly start attempts per server, 1–100. Failed negotiations count. |
+| `PASTO_PORT` | 8080 | Compose host port or standalone HTTP port. |
+| `PASTO_FORWARD_HEADERS` | `none` | Set to `framework` only behind a trusted proxy. |
+| `PASTO_BIND` | `127.0.0.1` | Standalone bind address. Inside Docker the service listens on all container interfaces and Compose publishes only on host loopback. |
+
+## Private HTTPS deployment
+
+Docker Compose can run on the Debian docker-services VM with a CPU alone. Build from the repository root or use it as the Dockhand stack build context. Supply the private variables in a restricted stack environment. Docker operators with container inspection access can see environment variables.
+
+1. Keep the service private. The default mapping is suitable for a reverse proxy running on the same host. A containerized proxy can instead share a private Docker network and target `pasto:8080`. A separate proxy host requires an explicitly restricted route and firewall rules. A remote browser cannot reach the default loopback binding.
+2. Serve the root path on one dedicated HTTPS origin with a trusted certificate. Proxy all paths, including login, assets and API. Do not cache authenticated responses or record request bodies. Preserve the external Host and replace untrusted forwarded headers with the external scheme, host and port. Set `PASTO_FORWARD_HEADERS=framework` only when direct untrusted access to the backend is blocked. Rate-limit sign-in attempts at the proxy.
+3. Allow the server outbound HTTPS to OpenAI and the client outbound WebRTC connectivity. The proxy handles signaling over HTTP. Media flows between the browser and OpenAI. [Microphone access requires a secure context](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) such as HTTPS or localhost.
+4. Sign in, verify the demo, then test a short authorized call with a headset. Check both speech directions, interruption, mute and the browser capture indicator after ending. The authenticated health endpoint is `GET /actuator/health`.
+
+## Architecture and privacy
+
+- Spring Boot 3.5.16 serves the Vite build, form authentication, session cookies, CSRF protection, same-origin checks, security headers and health. Only the sign-in page and its assets are public. The session cookie is HTTP-only and SameSite Strict. The sign-in session expires after 12 hours of HTTP inactivity.
+- `GET /api/config` returns the CSRF token, model and voice names, limits and a configured flag. This flag indicates key presence. It does not probe OpenAI.
+- After an explicit start, the browser creates a WebRTC audio track and data channel. It posts an SDP offer of at most 64 KiB to `/api/sessions/{uuid}` with the CSRF header. The server reserves the single active slot, creates a [30-second client secret](https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create/) and immediately redeems it at [Realtime calls](https://developers.openai.com/api/reference/resources/realtime/subresources/calls/methods/create/). The browser receives the SDP answer only. The server retains the provider call ID for [hangup](https://developers.openai.com/api/reference/resources/realtime/subresources/calls/methods/hangup/).
+- The browser sends empty authenticated POSTs to the session's `/activity` path during speech and playback, and `/end` on termination. The server checks expiry once a second. Both ends enforce time limits. The client closes media tracks, the data channel, peer and AudioContext on cancellation, failure, navigation or end.
+- [Realtime events](https://developers.openai.com/api/docs/guides/realtime-conversations) drive turn state. Server VAD handles interruptions. Playback buffer events distinguish generated audio from audio still playing. Web Audio analysers feed input and output amplitudes into the particle shader. The renderer caps frame requests and pauses idle rendering in hidden tabs.
+- `VoiceProvider` isolates the Java provider adapter. On the frontend `Session` and `SessionEvents` separate WebRTC from the UI. The visualization consumes only phase, motion preferences, demo status and levels. A different transport or provider can implement these boundaries.
+- Audio goes to OpenAI during calls. The optional overlay shows up to 40 recent transcript entries held in browser memory. Closing the overlay hides text. Ending a call clears it. Transcription can incur charges even with the overlay closed. App logs omit credentials, transcripts and audio. The only persisted UI preference is reduced motion.
+
+## Limitations
+
+This version is for one trusted owner and one server process. Session state, login sessions and rate limits reset on restart. Activity reporting relies on the browser. Background throttling or network interruptions can end a call. Provider hangup is best effort if connectivity fails. Use separate provider-side usage controls and monitor costs. Local session limits do not guarantee a monetary cap.
+
+Model availability, transcription quality, latency and network reachability depend on the OpenAI project and browser. Failed calls require manual restart. The app has no home automation, private knowledge, wake word, persistent memory, calendar, notifications or local inference integrations.

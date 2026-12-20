@@ -1,0 +1,30 @@
+server:
+  address: ${PASTO_BIND:127.0.0.1}
+  port: ${PASTO_PORT:8080}
+  forward-headers-strategy: ${PASTO_FORWARD_HEADERS:none}
+  servlet:
+    session:
+      timeout: 12h
+      cookie:
+        http-only: true
+        same-site: strict
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application.name: pasto
+  mvc.log-request-details: false
+  servlet.multipart.enabled: false
+
+management.endpoints.web.exposure.include: health
+logging.structured.format.console: logstash
+
+pasto:
+  model: ${PASTO_MODEL:gpt-realtime-2.1}
+  voice: ${PASTO_VOICE:marin}
+  transcription: ${PASTO_TRANSCRIPTION:gpt-transcribe}
+  instructions: ${PASTO_INSTRUCTIONS:You are Pasto. Speak natural Belgian Dutch by default. Be calm, friendly, concise and technically competent. Use subtle humor occasionally. Offer helpful suggestions without being intrusive. You have no tools, private data, persistent memory or access to external systems. Never claim otherwise.}
+  max-seconds: ${PASTO_MAX_SECONDS:900}
+  idle-seconds: ${PASTO_IDLE_SECONDS:120}
+  starts-per-hour: ${PASTO_STARTS_PER_HOUR:10}

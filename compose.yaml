@@ -1,0 +1,24 @@
+services:
+  pasto:
+    build: .
+    ports:
+      - "127.0.0.1:${PASTO_PORT:-8080}:8080"
+    environment:
+      PASTO_PASSWORD: ${PASTO_PASSWORD:?Set a private PASTO_PASSWORD in .env}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      PASTO_MODEL: ${PASTO_MODEL:-gpt-realtime-2.1}
+      PASTO_VOICE: ${PASTO_VOICE:-marin}
+      PASTO_TRANSCRIPTION: ${PASTO_TRANSCRIPTION-gpt-transcribe}
+      PASTO_INSTRUCTIONS:
+      PASTO_MAX_SECONDS: ${PASTO_MAX_SECONDS:-900}
+      PASTO_IDLE_SECONDS: ${PASTO_IDLE_SECONDS:-120}
+      PASTO_STARTS_PER_HOUR: ${PASTO_STARTS_PER_HOUR:-10}
+      PASTO_FORWARD_HEADERS: ${PASTO_FORWARD_HEADERS:-none}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
