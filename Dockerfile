@@ -5,7 +5,7 @@ RUN npm ci --no-fund --no-audit
 COPY frontend/ ./
 RUN npm run lint && npm test && npm run build
 
-FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS server
+FROM maven:3.10.2-eclipse-temurin-27@sha256:f290c21ed5f807f94c4d9cb4bfd7d73fa2be3b3905ee508130352935eea0e23f AS server
 WORKDIR /build/backend
 COPY backend/pom.xml ./
 COPY backend/src ./src
