@@ -51,11 +51,12 @@ function Content({ view }: { view: Visualization }) {
   }
 }
 
-export default function VisualizationPanel({ view, dismiss }: { view: Visualization; dismiss(): void }) {
-  return <aside className="panel data-panel" aria-label="Current reading">
+export default function VisualizationPanel({ view, dismiss, demo = false }: { view: Visualization; dismiss(): void; demo?: boolean }) {
+  return <aside className="panel data-panel" aria-label={demo ? 'Visualization preview' : 'Current reading'}>
     <div className="flex items-center justify-between gap-2">
       <h2>{view.title}</h2><button className="close" aria-label="Dismiss reading" onClick={dismiss}><X size={18}/></button>
     </div>
+    {demo && <p className="fictional-data">Fictional demo data</p>}
     <Content view={view}/>
   </aside>
 }

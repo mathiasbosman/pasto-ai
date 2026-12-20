@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { updateLines } from './events'
 import type { Visualization } from '../visual/data'
 import { RealtimeSession } from './realtime'
-import type { Config, Levels, Line, Phase, Session } from './types'
+import { phases, type Config, type Levels, type Line, type Phase, type Session } from './types'
 
 const demoSequence: [Phase, number][] = [['Connecting', 1500], ['Listening', 4000], ['Thinking', 2800], ['Speaking', 5500]]
 
@@ -37,7 +37,10 @@ export function useVoice() {
     }
     function onPageHide() {
       close()
+      setDemo(false)
+      setAuto(false)
       setLive(false)
+      setMuted(false)
       setPhase('Idle')
       setLines([])
       setVisualization(null)
@@ -65,10 +68,10 @@ export function useVoice() {
   }, [auto])
 
   useEffect(() => {
-    if (!visualization) return
+    if (!visualization || demo) return
     const timer = window.setTimeout(() => setVisualization(null), 30000)
     return () => clearTimeout(timer)
-  }, [visualization])
+  }, [demo, visualization])
 
   function end(state: Phase = 'Idle', reason = '') {
     current.current?.stop()
@@ -118,7 +121,16 @@ export function useVoice() {
   }
   function preview(value: string) {
     setAuto(value === 'Auto')
-    if (value !== 'Auto') setPhase(value as Phase)
+    const selected = phases.find(name => name === value)
+    if (selected) setPhase(selected)
   }
-  return { config, phase, lines, visualization, dismissVisualization: () => setVisualization(null), message, live, muted, demo, auto, levels, end, start, toggleMute, startDemo, preview }
+
+  function previewVisualization(view: Visualization | null) {
+    if (demo) setVisualization(view)
+  }
+
+  return {
+    config, phase, lines, visualization, dismissVisualization: () => setVisualization(null),
+    message, live, muted, demo, auto, levels, end, start, toggleMute, startDemo, preview, previewVisualization,
+  }
 }

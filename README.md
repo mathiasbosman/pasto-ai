@@ -23,7 +23,7 @@ docker compose ps
 
 Open [localhost](http://localhost:8080) and enter your password. Settings includes sign-out. Use `docker compose down` to stop. After editing the environment, run `docker compose up -d` again to recreate the service. Configuration lives in the host's private environment file. There is no database or volume to initialize.
 
-- **Demo mode** cycles through simulated states without microphone access, an OpenAI key or an AI connection. Select a state to hold it. The transcript contains a labeled sample. Exit demo to return to idle.
+- **Demo mode** cycles through the voice session states. Use **Preview state** to hold any of the seven states. Listening and Speaking use different simulated speech rhythms. Use **Visualization preview** to display a metric, gauge, battery level, line chart or energy flow with fictional data. The demo needs no microphone, OpenAI key or MCP connection. Exit demo to return to idle.
 - **Start session** requests microphone permission and starts a potentially billable call. Speak when Listening appears. Speak over Pasto to interrupt. Mute disables the outgoing audio track while retaining the device. End session releases the device and clears the transcript.
 - **Default microphone** selects a browser input. Some browsers hide device names until permission has been given. End the current session to change input.
 - The upper-right controls toggle the transcript, settings and fullscreen where available. Reduced motion follows the OS and can also be enabled locally. The browser uses a simpler SVG visualization without WebGL 2.

@@ -46,23 +46,18 @@ header { padding: var(--top) var(--side) }
 }
 .orb, .aura { position: absolute; inset: 0 }
 .aura {
-  inset: 15%; border-radius: 50%; transition: filter .65s;
+  inset: 15%; border-radius: 50%; transition: opacity .65s, transform .65s;
   box-shadow: 0 0 calc(.17 * var(--orb)) #007bff42, inset 0 0 calc(.085 * var(--orb)) #006aff59;
   background: radial-gradient(circle at 42% 48%, #00132922 25%, #006bdf11 58%, #00d9ff29 69%, transparent 71%);
   filter: blur(calc(.018 * var(--orb)));
 }
-[data-phase=Error] .aura, [data-phase=Error] .fallback { filter: hue-rotate(190deg) }
-[data-phase=Disconnected] .aura, [data-phase=Disconnected] .fallback { opacity: .4; filter: grayscale(1) }
-.fallback {
-  position: absolute; inset: 13%; border-radius: 50%; color: #44e8ff;
-  background: radial-gradient(circle, #0579ff15, #0084ff35 55%, transparent 70%);
-  transition: scale .12s, filter .5s; animation: breathe 8s ease-in-out infinite;
-}
-.fallback svg { animation: drift 90s linear infinite; filter: drop-shadow(0 0 1px #007bfc) }
-[data-phase=Thinking] .fallback svg { animation-duration: 14s }
-[data-phase=Connecting] .fallback { inset: 19% }
-@keyframes breathe { 50% { transform: scale(.94); opacity: .8 } }
-@keyframes drift { to { transform: rotate(360deg) } }
+[data-phase=Listening] .aura { opacity: .63; transform: scale(.93) }
+[data-phase=Thinking] .aura { opacity: .23; transform: rotate(-28deg) scale(1.05, .6) }
+[data-phase=Connecting] .aura { opacity: .36; transform: scale(.50) }
+[data-phase=Error] .aura { opacity: .42 }
+[data-phase=Disconnected] .aura { opacity: .18 }
+.fallback { position: absolute; inset: 0; color: #44e8ff }
+.fallback svg { filter: drop-shadow(0 0 1px #007bfc) }
 .controls { position: absolute; top: calc(42% + var(--orb) * .419); width: 100% }
 .status {
   font-size: clamp(11px, 1.19vh, 14px); color: var(--accent); font-weight: 650;
@@ -93,6 +88,13 @@ header { padding: var(--top) var(--side) }
 .stop:hover { background: #56252b }
 .sub { margin-top: clamp(11px, 1.8dvh, 22px); font-size: 13px; font-weight: 530; color: #92a6ba; line-height: 28px }
 .sub:not(:disabled):hover { color: white }
+.demo-extras { display: flex; align-items: center; gap: 12px }
+.demo-extras select {
+  max-width: 56vw; padding: 3px 8px; border: 1px solid #b7ddff33; border-radius: 9px;
+  background: #0a1422; color: #d7e8f4; cursor: pointer;
+}
+.demo-extras select:focus-visible { outline: 2px solid #a4efff; outline-offset: 3px }
+.demo-extras span { color: #92a6ba }
 .message { padding: 6px 16px; max-width: 95vw; text-align: center; color: #ffc58e; font-size: 13px }
 .panel {
   position: absolute; top: calc(var(--top) + 60px); right: var(--side); width: min(320px, 90vw);
@@ -139,6 +141,7 @@ button.row:hover, .row svg, .lines b { color: #69eaff }
 
 .data-panel { right: auto; left: var(--side); top: 28%; width: min(255px, 28vw); z-index: 15 }
 .data-panel h2 { overflow-wrap: anywhere }
+.data-panel .fictional-data { margin: 0 0 8px; color: #8fd7e6; font-size: 12px }
 .data-panel svg, .flows strong { color: #69eaff }
 .reading { color: #e8faff; font-size: 30px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
 .reading span, .range { color: #9eb4c9; font-size: 12px }

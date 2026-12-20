@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import Orb from './visual/Orb'
 import VisualizationPanel from './visual/VisualizationPanel'
+import { demoViewOptions, demoViews } from './visual/demo'
 import Integrations from './Integrations'
 import { phases, type Line } from './voice/types'
 import { useVoice } from './voice/useVoice'
@@ -133,7 +134,17 @@ function App() {
           <button className="pill secondary" onClick={() => { setNotice(''); voice.startDemo() }}><Play/>Demo mode</button>
         </>}
       </div>
-      {voice.demo ? <p className="sub">Animation only · Microphone off</p> :
+      {voice.demo ? <div className="sub demo-extras">
+        <select aria-label="Preview visualization" value={voice.visualization?.kind ?? ''}
+          onChange={event => {
+            const option = demoViewOptions.find(({ kind }) => kind === event.target.value)
+            voice.previewVisualization(option ? demoViews[option.kind] : null)
+          }}>
+          <option value="">Visualization preview</option>
+          {demoViewOptions.map(({ kind, label }) => <option key={kind} value={kind}>{label}</option>)}
+        </select>
+        <span>Microphone off</span>
+      </div> :
         <button className="sub flex items-center justify-center gap-2" disabled={busy} aria-expanded={panel === 'Microphone'}
           onClick={() => toggle('Microphone')}><Mic size={15}/>
           <span className="max-w-56 truncate">{device ? selected?.label || 'Selected microphone' : 'Default microphone'}</span>
@@ -142,7 +153,7 @@ function App() {
       {(notice || voice.message) && <p role="alert" className="message">{notice || voice.message}</p>}
     </section>
 
-    {voice.visualization && <VisualizationPanel view={voice.visualization} dismiss={voice.dismissVisualization} />}
+    {voice.visualization && <VisualizationPanel view={voice.visualization} dismiss={voice.dismissVisualization} demo={voice.demo} />}
     {panel && <aside ref={dialog} className={'panel ' + (panel === 'Microphone' ? 'devices' : '')} aria-label={panel}>
       <div className="flex items-center justify-between">
         <h2>{panel}</h2><button className="close" aria-label="Close" onClick={() => setPanel(null)}><X size={18}/></button>

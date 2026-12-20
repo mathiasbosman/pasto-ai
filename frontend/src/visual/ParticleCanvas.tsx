@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { AdditiveBlending, MathUtils, type ShaderMaterial } from 'three'
+import { AdditiveBlending, Vector2, Vector4, type ShaderMaterial } from 'three'
 import { fragment, particles, vertex } from './particles'
+import { animateOrb, OrbMotion } from './motion'
 import type { OrbProps as Props } from './Orb'
 
 function Field({ phase, levels, demo, reduced }: Props) {
   const buffers = useMemo(particles, [])
   const material = useRef<ShaderMaterial>(null)
+  const [motion] = useState(() => new OrbMotion())
   const uniforms = useMemo(() => ({
-    t: { value: 0 }, pixelScale: { value: 1 }, pulse: { value: 0 },
-    focus: { value: 0 }, speed: { value: 0 }, energy: { value: 0 }, still: { value: 0 },
-  }), [])
+    t: { value: 0 }, pixelScale: { value: 1 }, disruption: { value: 0 },
+    inputLevel: { value: 0 }, outputLevel: { value: 0 },
+    shapes: { value: new Vector4() }, resting: { value: new Vector2() },
+    inwardRadii: { value: motion.inward.radii }, inwardStrengths: { value: motion.inward.strengths },
+    outwardRadii: { value: motion.outward.radii }, outwardStrengths: { value: motion.outward.strengths },
+  }), [motion])
   const invalidate = useThree(state => state.invalidate)
   const gl = useThree(state => state.gl)
   const [lost, setLost] = useState(false)
@@ -20,33 +25,28 @@ function Field({ phase, levels, demo, reduced }: Props) {
     canvas.addEventListener('webglcontextlost', onLoss)
     return () => canvas.removeEventListener('webglcontextlost', onLoss)
   }, [gl])
-  useEffect(() => {
-    invalidate()
-    if (reduced) return
-    const handle = window.setInterval(() => {
-      if (!document.hidden) invalidate()
-    }, 1000 / (phase === 'Idle' || phase === 'Disconnected' ? 24 : 36))
-    return () => clearInterval(handle)
-  }, [invalidate, phase, reduced])
 
-  useFrame(({ size, viewport }, delta) => {
-    const dt = Math.min(delta, 0.09)
-    if (!material.current) return
-    const u = material.current.uniforms
-    const approach = (field: { value: number }, target: number, rate = 4) => {
-      field.value = reduced ? target : MathUtils.damp(field.value, target, rate, dt)
+  useEffect(() => animateOrb(phase, dt => {
+    const u = material.current?.uniforms
+    if (!u) return false
+    const active = motion.step(phase, levels, dt, reduced, demo)
+    const mix = motion.mix
+    u.t.value = reduced ? 0 : motion.time
+    u.shapes.value.set(mix.Listening, mix.Speaking, mix.Thinking, mix.Connecting)
+    u.resting.value.set(mix.Error, mix.Disconnected)
+    u.inputLevel.value = motion.input
+    u.outputLevel.value = motion.output
+    u.disruption.value = motion.disruption
+    invalidate()
+    return active
+  }), [phase, levels, demo, reduced, motion, invalidate])
+
+  useFrame(({ size, viewport }) => {
+    if (material.current) {
+      material.current.uniforms.pixelScale.value = Math.max(0.71, size.width / 670) * viewport.dpr
     }
-    const speaking = phase === 'Speaking'
-    const reactive = speaking || phase === 'Listening'
-    const level = demo ? 0.48 + 0.3 * Math.sin(u.t.value * 5) : speaking ? levels.output : levels.input
-    approach(u.pulse, reactive && !reduced ? level * (speaking ? 1 : 0.68) : 0, 14)
-    approach(u.focus, phase === 'Connecting' ? 1 : 0)
-    approach(u.speed, phase === 'Thinking' ? 1 : 0)
-    approach(u.energy, phase === 'Error' ? 1 : 0)
-    approach(u.still, phase === 'Disconnected' ? 1 : 0)
-    if (!reduced) u.t.value += dt * (0.62 + 1.9*u.speed.value + 0.6*u.pulse.value)
-    u.pixelScale.value = Math.max(0.71, size.width / 670) * viewport.dpr
   })
+
   if (lost) throw new Error('Graphics context lost')
   return <points frustumCulled={false}>
     <bufferGeometry>
@@ -60,8 +60,8 @@ function Field({ phase, levels, demo, reduced }: Props) {
 
 export default function ParticleCanvas(props: Props) {
   return (
-      <Canvas frameloop="demand" dpr={[1, 1.5]} gl={{ antialias: false, powerPreference: 'low-power', alpha: true }}>
-        <Field {...props} />
-      </Canvas>
+    <Canvas frameloop="demand" dpr={[1, 1.5]} gl={{ antialias: false, powerPreference: 'low-power', alpha: true }}>
+      <Field {...props} />
+    </Canvas>
   )
 }
