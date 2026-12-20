@@ -8,8 +8,8 @@ Save a private JSON file outside the repository and point `PASTO_MCP_CONFIG` at 
 
 - `name` appears in Settings and `id` uniquely identifies the integration.
 - `endpoint` is the remote HTTPS MCP URL. Use a valid TLS certificate for the endpoint hostname. `address` is the server's exact IPv4 address. The client connects only to that address and continues to verify the hostname for TLS. For an RFC 1918 address explicitly set `allowPrivateAddress` to `true`. Loopback, link-local and other special-use addresses are blocked.
-- `bearerTokenEnv` names a server environment variable prefixed with `PASTO_MCP_TOKEN_`. Set it to the bearer credential supplied by the MCP server. Omit the field for a server that requires no authentication. URLs, pins, token variable names and fixed arguments stay in the server configuration.
-- Each approved tool has a unique `alias`, a discovered `remoteName`, an operator-written `description` and optional fixed `arguments`. Realtime sees only the alias and description and can supply no arguments. The remote tool must advertise `readOnlyHint: true` on each call. Use a trusted server and a least-privilege credential. An annotation is a claim made by the server.
+- Set the bearer credential as a Spring property named `pasto.mcp.tokens.<server-id>`, for example `pasto.mcp.tokens.homeassistant`. The legacy `bearerTokenEnv` field names a property prefixed with `PASTO_MCP_TOKEN_` and continues to resolve process environment variables. Spring also resolves these properties from imported files, including the development `.env`. The dotted property takes precedence. For a server without authentication, omit the token property and `bearerTokenEnv`. Keep URLs, pins, credentials and fixed arguments in server configuration.
+- Each approved tool has a unique `alias`, a discovered `remoteName`, an operator-written `description` and optional fixed `arguments`. Both voice providers receive the approved alias and description. PASTO supplies the fixed arguments. The remote tool must advertise `readOnlyHint: true` on each call. Use a trusted server and a least-privilege credential. An annotation is a claim made by the server.
 - `fields` maps result JSON Pointers to names in the numeric output. A field can hold a finite number, a decimal string, or up to 120 such values. Missing or invalid fields produce a tool error. The model and browser receive only the projected readings. Discovered descriptions, arbitrary text, and raw results stay out of the model context.
 - An optional `view` gives a projected reading a display type. See the table below.
 
@@ -22,10 +22,12 @@ services:
       - /path/to/integrations.local.json:/run/pasto-integrations.json:ro
     environment:
       PASTO_MCP_CONFIG: /run/pasto-integrations.json
-      PASTO_MCP_TOKEN_HOME:
+      PASTO_MCP_TOKEN_HOME: ${PASTO_MCP_TOKEN_HOME:?Set the MCP token}
 ```
 
 Include the override with `docker compose -f compose.yaml -f /path/to/compose.mcp.yaml up -d --build`.
+
+To supply the dotted property with a Docker-mounted Spring configuration file, also mount that file read-only and set `SPRING_CONFIG_IMPORT=file:/run/pasto-secrets.yml` in the same override. Restrict its permissions to the intended operator and container user. [Spring Boot externalized configuration](https://docs.spring.io/spring-boot/3.5/reference/features/external-config.html)
 
 ## Home Assistant example
 

@@ -17,6 +17,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.*;
@@ -34,6 +35,19 @@ class McpServiceTest {
     private boolean oversized;
     private String resultText;
     private String requestedArgument;
+
+    @Test
+    void resolvesMcpCredentialsFromSpringWithLegacyPropertyFallback() {
+        var server = new McpConfig.Server("sample", "Test server", true,
+                URI.create("https://mcp.example.com/mcp"), "1.1.1.1", false, "PASTO_MCP_TOKEN_SAMPLE", List.of());
+        var properties = new MockEnvironment().withProperty("PASTO_MCP_TOKEN_SAMPLE", "legacy-token");
+        assertThat(McpService.bearerToken(properties, server)).isEqualTo("legacy-token");
+        properties.setProperty("pasto.mcp.tokens.sample", "spring-token");
+        assertThat(McpService.bearerToken(properties, server)).isEqualTo("spring-token");
+        properties.setProperty("pasto.mcp.tokens.sample", "private malformed token");
+        assertThatThrownBy(() -> McpService.bearerToken(properties, server))
+                .hasMessage("MCP credentials unavailable").hasNoCause();
+    }
 
     @BeforeEach
     void start() throws Exception {

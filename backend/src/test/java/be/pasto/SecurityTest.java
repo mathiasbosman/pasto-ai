@@ -1,11 +1,14 @@
 package be.pasto;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -20,17 +23,24 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"PASTO_PASSWORD=only-for-local-tests", "OPENAI_API_KEY="})
+@SpringBootTest(properties = {"PASTO_PASSWORD=only-for-local-tests", "OPENAI_API_KEY=",
+        "PASTO_VOICE_PROVIDER=pipeline", "PASTO_STT_ENDPOINT=tcp://whisper.invalid:10300",
+        "PASTO_TTS_ENDPOINT=tcp://piper.invalid:10200", "PASTO_LLM_ENDPOINT=https://llm.invalid",
+        "PASTO_LLM_MODEL=fixture", "PASTO_LLM_API_KEY=fixture-credential"})
 @AutoConfigureMockMvc
 class SecurityTest {
     private static final String PATH = "/api/sessions/aa7c43ed-ed4a-4081-a4dd-175ed4d3e2d6";
     private static final String SDP = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n";
     @Autowired MockMvc mvc;
     @MockitoBean VoiceProvider provider;
+    @MockitoBean WyomingSpeech speech;
+    @MockitoBean PipelineChat chat;
     @Autowired VoiceSessions sessions;
 
     @Test
@@ -141,5 +151,57 @@ class SecurityTest {
             logs.stop();
             sessions.shutdown();
         }
+    }
+
+    @Test
+    @WithMockUser
+    void pipelineUsesTheSharedSlotAndOnlyTheOwningSessionCanSendAudio() throws Exception {
+        var id = UUID.randomUUID();
+        var owner = new MockHttpSession();
+        var other = new MockHttpSession();
+        var json = new ObjectMapper();
+        when(provider.configured()).thenReturn(true);
+        when(speech.transcribe(any(byte[].class))).thenReturn("Goeiemorgen");
+        when(chat.message(anyString(), anyString())).thenReturn(json.createObjectNode());
+        when(chat.complete(anyList(), anyList())).thenReturn(new PipelineChat.Reply(json.createObjectNode(), "Dag!", List.of()));
+        when(speech.synthesize("Dag!")).thenReturn(new byte[]{1, 2});
+        var audio = new byte[]{1, 0, 2, 0};
+        String root = "/api/sessions/" + id;
+        try {
+            mvc.perform(post(root + "/pipeline").session(owner).with(csrf())).andExpect(status().isNoContent());
+            mvc.perform(post("/api/sessions/{id}", UUID.randomUUID()).session(owner).with(csrf())
+                    .contentType("application/sdp").content(SDP)).andExpect(status().isConflict());
+            mvc.perform(post(root + "/turns").session(other).with(csrf())
+                    .contentType("application/octet-stream").content(audio)).andExpect(status().isGone());
+            mvc.perform(post(root + "/turns").session(owner)
+                    .contentType("application/octet-stream").content(audio)).andExpect(status().isForbidden());
+            var turn = mvc.perform(post(root + "/turns").session(owner).with(csrf())
+                    .contentType("application/octet-stream").content(audio))
+                    .andExpect(status().isOk()).andExpect(content().contentType("application/x-ndjson"))
+                    .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            var types = new ArrayList<String>();
+            for (var line : turn.lines().toList()) types.add(json.readTree(line).path("type").asText());
+            assertThat(types)
+                    .containsExactly("stage", "timing", "transcript", "stage", "timing", "reply", "stage", "timing", "audio");
+            assertThat(turn).contains("Goeiemorgen", "Dag!", "AQI=");
+            verify(provider, never()).connect(anyString());
+        } finally {
+            sessions.shutdown();
+        }
+    }
+
+    @Test
+    @WithMockUser
+    void providerConfigurationAndTestsExposeNoEndpointsOrCredentials() throws Exception {
+        mvc.perform(get("/api/config")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultProvider").value("pipeline"))
+                .andExpect(jsonPath("$.pipeline.configured").value(true))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("fixture-credential"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("llm.invalid"))));
+        mvc.perform(post("/api/providers/STT/test")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/providers/STT/test").with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.connected").value(true));
+        verify(speech).testStt();
+        mvc.perform(post("/api/providers/STT/test").with(csrf())).andExpect(status().isTooManyRequests());
     }
 }

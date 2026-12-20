@@ -24,7 +24,25 @@ pasto:
   model: ${PASTO_MODEL:gpt-realtime-2.1}
   voice: ${PASTO_VOICE:marin}
   transcription: ${PASTO_TRANSCRIPTION:}
-  instructions: ${PASTO_INSTRUCTIONS:You are Pasto. Speak natural Belgian Dutch by default. Be calm, friendly, concise and technically competent. Use subtle humor occasionally. Offer helpful suggestions without being intrusive. You have no tools, private data, persistent memory or access to external systems. Never claim otherwise.}
+  instructions: ${PASTO_INSTRUCTIONS:You are Pasto. Speak natural Belgian Dutch by default. Be calm, friendly, concise and technically competent. Use subtle humor occasionally. Offer helpful suggestions without being intrusive. Use only explicitly configured tools and never claim access you do not have.}
   max-seconds: ${PASTO_MAX_SECONDS:900}
   idle-seconds: ${PASTO_IDLE_SECONDS:120}
   starts-per-hour: ${PASTO_STARTS_PER_HOUR:10}
+  voice-provider: ${PASTO_VOICE_PROVIDER:realtime}
+  pipeline:
+    stt:
+      endpoint: ${PASTO_STT_ENDPOINT:}
+      model: ${PASTO_STT_MODEL:}
+      language: ${PASTO_STT_LANGUAGE:nl}
+      timeout: ${PASTO_STT_TIMEOUT:20s}
+    llm:
+      provider: ${PASTO_LLM_PROVIDER:ollama}
+      endpoint: ${PASTO_LLM_ENDPOINT:}
+      model: ${PASTO_LLM_MODEL:}
+      api-key: ${PASTO_LLM_API_KEY:}
+      timeout: ${PASTO_LLM_TIMEOUT:60s}
+    tts:
+      endpoint: ${PASTO_TTS_ENDPOINT:}
+      voice: ${PASTO_TTS_VOICE:}
+      speaker: ${PASTO_TTS_SPEAKER:}
+      timeout: ${PASTO_TTS_TIMEOUT:20s}

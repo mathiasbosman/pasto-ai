@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpSession;
@@ -26,6 +27,7 @@ class VoiceSessions {
     private int toolRuns;
     private boolean runningTool;
     private String callId;
+    private PipelineConversation pipeline;
     private Instant deadline;
     private Instant idleDeadline;
 
@@ -48,13 +50,13 @@ class VoiceSessions {
         }
     }
 
-    private synchronized void reserve(UUID id, HttpSession session) {
+    private synchronized void reserve(UUID id, HttpSession session, boolean configured) {
         try {
             session.getCreationTime();
         } catch (IllegalStateException failure) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
-        if (!provider.configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        if (!configured) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         if (active != null) throw new ResponseStatusException(HttpStatus.CONFLICT);
         var now = clock.instant();
         while (!starts.isEmpty() && !starts.firstEntry().getValue().isAfter(now.minusSeconds(3600))) {
@@ -75,7 +77,7 @@ class VoiceSessions {
     }
 
     String start(UUID id, String offer, HttpSession session) {
-        reserve(id, session);
+        reserve(id, session, provider.configured());
         VoiceProvider.Call call;
         try {
             call = provider.connect(offer);
@@ -101,11 +103,29 @@ class VoiceSessions {
 
     private boolean expired() {
         var now = clock.instant();
-        return !now.isBefore(deadline) || !now.isBefore(idleDeadline);
+        return !now.isBefore(deadline) || (pipeline == null || !pipeline.running()) && !now.isBefore(idleDeadline);
+    }
+
+    synchronized void startPipeline(UUID id, HttpSession session, boolean configured) {
+        reserve(id, session, configured);
+        pipeline = new PipelineConversation();
+    }
+
+    synchronized PipelineConversation beginPipelineTurn(UUID id, String owner) {
+        requireActive(id, owner);
+        if (pipeline == null) throw new ResponseStatusException(HttpStatus.GONE);
+        if (!pipeline.begin()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        return pipeline;
+    }
+
+    synchronized void finishPipelineTurn(PipelineConversation conversation) {
+        conversation.finish();
+        if (pipeline == conversation) idleDeadline = clock.instant().plusSeconds(settings.idleSeconds());
     }
 
     synchronized void requireActive(UUID id, String owner) {
-        if (!belongsTo(id, owner) || expired() || callId == null) throw new ResponseStatusException(HttpStatus.GONE);
+        if (!belongsTo(id, owner) || expired() || callId == null && pipeline == null)
+            throw new ResponseStatusException(HttpStatus.GONE);
     }
 
     private boolean belongsTo(UUID id, String owner) {
@@ -126,6 +146,17 @@ class VoiceSessions {
 
     synchronized void finishToolRun(UUID id, String owner) {
         if (belongsTo(id, owner)) runningTool = false;
+    }
+
+    <T> T runTool(UUID id, String owner, Supplier<T> operation) {
+        beginToolRun(id, owner);
+        try {
+            var result = operation.get();
+            requireActive(id, owner);
+            return result;
+        } finally {
+            finishToolRun(id, owner);
+        }
     }
 
     void end(UUID id, String owner) {
@@ -155,9 +186,11 @@ class VoiceSessions {
 
     private String clear() {
         String previous = callId;
+        if (pipeline != null) pipeline.close();
         active = null;
         owner = null;
         callId = null;
+        pipeline = null;
         return previous;
     }
 

@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -56,14 +57,20 @@ class McpService {
     private final java.util.concurrent.ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Autowired
-    McpService(ObjectMapper json, Clock clock, @Value("${PASTO_MCP_CONFIG:}") String configPath) {
+    McpService(ObjectMapper json, Clock clock, Environment environment, @Value("${PASTO_MCP_CONFIG:}") String configPath) {
         this(json, clock, load(json, configPath), server -> {
-            String token = server.bearerTokenEnv() == null ? null : System.getenv(server.bearerTokenEnv());
-            if (server.bearerTokenEnv() != null && (token == null || !token.matches("[!-~]{1,4096}"))) {
-                throw new IllegalStateException("MCP credentials unavailable");
-            }
-            return new McpTransport(server, json, token, McpTransport.client(server.endpoint().getHost(), server.pinnedAddress()));
+            return new McpTransport(server, json, bearerToken(environment, server),
+                    McpTransport.client(server.endpoint().getHost(), server.pinnedAddress()));
         });
+    }
+
+    static String bearerToken(Environment environment, McpConfig.Server server) {
+        String token = environment.getProperty("pasto.mcp.tokens." + server.id());
+        if (token == null && server.bearerTokenEnv() != null) token = environment.getProperty(server.bearerTokenEnv());
+        if ((token != null && !token.matches("[!-~]{1,4096}")) || token == null && server.bearerTokenEnv() != null) {
+            throw new IllegalStateException("MCP credentials unavailable");
+        }
+        return token;
     }
 
     McpService(ObjectMapper json, Clock clock, McpConfig config, TransportFactory transportFactory) {

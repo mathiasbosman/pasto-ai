@@ -34,13 +34,6 @@ class McpController {
     @PostMapping("/sessions/{id}/tools/{alias}")
     McpService.ToolResult call(@PathVariable UUID id, @PathVariable String alias, HttpServletRequest request) {
         String owner = request.getSession(false).getId();
-        sessions.beginToolRun(id, owner);
-        try {
-            var result = integrations.call(alias);
-            sessions.requireActive(id, owner);
-            return result;
-        } finally {
-            sessions.finishToolRun(id, owner);
-        }
+        return sessions.runTool(id, owner, () -> integrations.call(alias));
     }
 }

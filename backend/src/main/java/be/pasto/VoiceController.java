@@ -3,10 +3,12 @@ package be.pasto;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -27,21 +29,37 @@ class VoiceController {
     private final VoiceSessions sessions;
     private final VoiceSettings settings;
     private final VoiceProvider provider;
+    private final PipelineSettings pipeline;
+    private final String defaultProvider;
 
-    VoiceController(VoiceSessions sessions, VoiceSettings settings, VoiceProvider provider) {
+    VoiceController(VoiceSessions sessions, VoiceSettings settings, VoiceProvider provider, PipelineSettings pipeline,
+                    @Value("${pasto.voice-provider}") String defaultProvider) {
         this.sessions = sessions;
         this.settings = settings;
         this.provider = provider;
+        this.pipeline = pipeline;
+        if (!Set.of("realtime", "pipeline").contains(defaultProvider)) {
+            throw new IllegalArgumentException("PASTO_VOICE_PROVIDER must be realtime or pipeline");
+        }
+        this.defaultProvider = defaultProvider;
     }
 
-    record Config(String csrf, boolean configured, int maxSeconds, int idleSeconds, String voice, String model) {}
+    record Config(String csrf, boolean configured, int maxSeconds, int idleSeconds, String voice, String model,
+                  String defaultProvider, PipelineConfig pipeline) {}
+
+    record PipelineConfig(boolean configured, boolean sttConfigured, boolean llmConfigured, boolean ttsConfigured,
+                          String sttModel, String sttLanguage, PipelineSettings.LlmProvider llmProvider,
+                          String llmModel, String ttsVoice) {}
 
     record SessionError(String code) {}
 
     @GetMapping("/config")
     Config config(CsrfToken csrf) {
         return new Config(csrf.getToken(), provider.configured(), settings.maxSeconds(), settings.idleSeconds(),
-                settings.voice(), settings.model());
+                settings.voice(), settings.model(), defaultProvider, new PipelineConfig(
+                pipeline.configured(), pipeline.stt().configured(), pipeline.llm().configured(), pipeline.tts().configured(),
+                pipeline.stt().model(), pipeline.stt().language(), pipeline.llm().provider(),
+                pipeline.llm().model(), pipeline.tts().voice()));
     }
 
     @PostMapping(value = "/sessions/{id}", consumes = "application/sdp", produces = "application/sdp")

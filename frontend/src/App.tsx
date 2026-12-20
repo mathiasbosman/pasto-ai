@@ -7,8 +7,14 @@ import Orb from './visual/Orb'
 import VisualizationPanel from './visual/VisualizationPanel'
 import { demoViewOptions, demoViews } from './visual/demo'
 import Integrations from './Integrations'
-import { phases, type Line } from './voice/types'
+import VoiceProviders from './VoiceProviders'
+import { phases, type Line, type PipelineStatus } from './voice/types'
 import { useVoice } from './voice/useVoice'
+
+const pipelineLabels: Record<PipelineStatus, string> = {
+  ready: 'Ready to record', recording: 'Recording', sending: 'Sending audio',
+  STT: 'Transcribing', LLM: 'Thinking', TTS: 'Synthesizing speech', playing: 'Speaking',
+}
 
 function useReducedMotion() {
   const [media] = useState(() => matchMedia('(prefers-reduced-motion: reduce)'))
@@ -87,7 +93,8 @@ function App() {
   function toggle(name: NonNullable<typeof panel>) {
     setPanel(panel === name ? null : name)
   }
-  const state = voice.muted && voice.phase === 'Listening' ? 'Muted' : voice.phase
+  const state = voice.muted && voice.phase === 'Listening' ? 'Muted'
+    : voice.live && voice.pipelineStatus ? pipelineLabels[voice.pipelineStatus] : voice.phase
   const label = full ? 'Exit fullscreen' : 'Enter fullscreen'
 
   return <main className="relative isolate flex min-h-dvh flex-col items-center overflow-hidden"
@@ -124,13 +131,18 @@ function App() {
           </label>
           <button className="pill primary" onClick={() => voice.end()}><Square size={16}/>Exit demo</button>
         </> : voice.live ? <>
-          {voice.phase !== 'Connecting' && <button className="pill secondary" aria-pressed={voice.muted} onClick={voice.toggleMute}>
+          {voice.mode === 'pipeline' && voice.pipelineStatus && <button className="pill primary"
+            disabled={voice.pipelineStatus !== 'ready' && voice.pipelineStatus !== 'recording'} onClick={voice.toggleRecording}>
+            {voice.pipelineStatus === 'recording' ? <><Square size={16}/>Send turn</> : <><Mic/>Record turn</>}
+          </button>}
+          {voice.mode === 'realtime' && voice.phase !== 'Connecting' && <button className="pill secondary" aria-pressed={voice.muted} onClick={voice.toggleMute}>
             {voice.muted ? <MicOff/> : <Mic/>}{voice.muted ? 'Unmute' : 'Mute'}
           </button>}
           <button className="pill stop" onClick={() => voice.end()}><PhoneOff/>
             {voice.phase === 'Connecting' ? 'Cancel' : 'End session'}</button>
         </> : <>
-          <button className="pill primary" onClick={() => { setNotice(''); voice.start(device) }}><Mic/>Start session</button>
+          <button className="pill primary" onClick={() => { setNotice(''); voice.start(device) }}><Mic/>
+            {voice.mode === 'pipeline' ? 'Start pipeline' : 'Start Realtime'}</button>
           <button className="pill secondary" onClick={() => { setNotice(''); voice.startDemo() }}><Play/>Demo mode</button>
         </>}
       </div>
@@ -167,9 +179,8 @@ function App() {
           {!devices.length && <p>More devices may appear after you allow microphone access during a session.</p>}
         </> : <>
           <label className="row">Reduce motion<input type="checkbox" checked={motion.reduced} disabled={motion.system} onChange={motion.toggle}/></label>
-          <div className="row">Voice<span>{voice.config?.voice ?? '—'}</span></div>
-          <div className="row">Model<span>{voice.config?.model ?? '—'}</span></div>
-          {!voice.config?.configured && <p>Voice is unavailable. You can explore the animations in demo mode.</p>}
+          {voice.config && <VoiceProviders config={voice.config} mode={voice.mode} onMode={voice.setMode}
+            busy={busy} latency={voice.latency}/>}
           {voice.config && <Integrations csrf={voice.config.csrf}/>}
           {voice.config && <form method="post" action="/logout" onSubmit={() => voice.end()}>
             <input type="hidden" name="_csrf" value={voice.config.csrf}/>

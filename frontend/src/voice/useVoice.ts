@@ -2,12 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { updateLines } from './events'
 import type { Visualization } from '../visual/data'
 import { RealtimeSession } from './realtime'
-import { phases, type Config, type Levels, type Line, type Phase, type Session } from './types'
+import { PipelineSession } from './pipeline'
+import { phases, type Config, type Levels, type Line, type Phase, type PipelineStage, type PipelineStatus,
+  type Session, type SessionEvents, type VoiceMode } from './types'
 
 const demoSequence: [Phase, number][] = [['Connecting', 1500], ['Listening', 4000], ['Thinking', 2800], ['Speaking', 5500]]
 
 export function useVoice() {
   const [config, setConfig] = useState<Config>()
+  const [selectedMode, setMode] = useState<VoiceMode>()
+  const mode = selectedMode ?? config?.defaultProvider ?? 'realtime'
+  const [pipelineStatus, setPipelineStatus] = useState<PipelineStatus>()
+  const [latency, setLatency] = useState<Partial<Record<PipelineStage, number>>>({})
   const [phase, setPhase] = useState<Phase>('Idle')
   const [demo, setDemo] = useState(false)
   const [auto, setAuto] = useState(false)
@@ -44,6 +50,7 @@ export function useVoice() {
       setPhase('Idle')
       setLines([])
       setVisualization(null)
+      setPipelineStatus(undefined)
     }
     window.addEventListener('pagehide', onPageHide)
     return () => {
@@ -84,23 +91,34 @@ export function useVoice() {
     setMessage(reason)
     setLines([])
     setVisualization(null)
+    setPipelineStatus(undefined)
   }
 
   function start(device: string) {
     if (current.current || demo) return
-    if (!config?.configured) {
-      end('Error', config ? 'Set OPENAI_API_KEY on the server to enable voice, or try demo mode.' : 'Server unavailable. Try demo mode.')
+    if (!config) {
+      end('Error', 'Server unavailable. Try demo mode.')
+      return
+    }
+    if (mode === 'pipeline' ? !config.pipeline?.configured : !config.configured) {
+      end('Error', mode === 'pipeline' ? 'Configure Whisper, the language model and Piper on the server.'
+        : 'Set OPENAI_API_KEY on the server to enable Realtime, or try demo mode.')
       return
     }
     setMessage('')
     setLive(true)
     setPhase('Connecting')
-    const session = new RealtimeSession(config, levels, {
+    setLatency({})
+    const events: SessionEvents = {
       phase: setPhase,
       transcript: (line, append) => setLines(previous => updateLines(previous, line, append)),
       ended: end,
       visualization: setVisualization,
-    })
+      pipelineStatus: setPipelineStatus,
+      notice: setMessage,
+      latency: (stage, millis) => setLatency(previous => ({ ...previous, [stage]: millis })),
+    }
+    const session = mode === 'pipeline' ? new PipelineSession(config, levels, events) : new RealtimeSession(config, levels, events)
     current.current = session
     void session.start(device)
   }
@@ -108,6 +126,11 @@ export function useVoice() {
   function toggleMute() {
     current.current?.mute(!muted)
     setMuted(!muted)
+  }
+
+  function toggleRecording() {
+    if (pipelineStatus === 'ready' && !muted) setLatency({})
+    current.current?.toggleRecording?.()
   }
 
   function startDemo() {
@@ -130,7 +153,7 @@ export function useVoice() {
   }
 
   return {
-    config, phase, lines, visualization, dismissVisualization: () => setVisualization(null),
-    message, live, muted, demo, auto, levels, end, start, toggleMute, startDemo, preview, previewVisualization,
+    config, mode, setMode, pipelineStatus, latency, phase, lines, visualization, dismissVisualization: () => setVisualization(null),
+    message, live, muted, demo, auto, levels, end, start, toggleMute, toggleRecording, startDemo, preview, previewVisualization,
   }
 }

@@ -110,14 +110,7 @@ class OpenAiRealtime implements VoiceProvider {
 
     @Override
     public Call connect(String offer) {
-        var secretRequest = client.post().uri("/client_secrets")
-                .headers(h -> h.setBearerAuth(key)).contentType(MediaType.APPLICATION_JSON)
-                .header("OpenAI-Safety-Identifier", "pasto-owner");
-        var secret = execute(Operation.CREATE_CLIENT_SECRET, writeBody(secretRequest, clientSecretPayload()));
-        var credential = readJson(secret.body()).path("value").textValue();
-        if (credential == null || credential.isBlank()) {
-            throw invalidResponse(Operation.CREATE_CLIENT_SECRET, secret, "Expected a client secret in the response.");
-        }
+        var credential = createClientSecret();
         // Redeem once here. A reusable browser token could bypass the single-call limit.
         var callRequest = client.post().uri("/calls")
                 .headers(h -> h.setBearerAuth(credential)).contentType(SDP).accept(SDP);
@@ -131,6 +124,23 @@ class OpenAiRealtime implements VoiceProvider {
             throw invalidResponse(Operation.CREATE_CALL, response, "Expected an SDP answer.");
         }
         return new Call(callId, answer);
+    }
+
+    @Override
+    public void testConnection() {
+        createClientSecret();
+    }
+
+    private String createClientSecret() {
+        var secretRequest = client.post().uri("/client_secrets")
+                .headers(h -> h.setBearerAuth(key)).contentType(MediaType.APPLICATION_JSON)
+                .header("OpenAI-Safety-Identifier", "pasto-owner");
+        var secret = execute(Operation.CREATE_CLIENT_SECRET, writeBody(secretRequest, clientSecretPayload()));
+        var credential = readJson(secret.body()).path("value").textValue();
+        if (credential == null || credential.isBlank()) {
+            throw invalidResponse(Operation.CREATE_CLIENT_SECRET, secret, "Expected a client secret in the response.");
+        }
+        return credential;
     }
 
     @Override

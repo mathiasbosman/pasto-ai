@@ -109,6 +109,12 @@ header { padding: var(--top) var(--side) }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 0; border-bottom: 1px solid #ffffff0f }
 .row span { color: #8ca3b8; overflow-wrap: anywhere }
 button.row:hover, .row svg, .lines b { color: #69eaff }
+.provider-settings select {
+  max-width: 62%; padding: 5px 7px; border: 1px solid #b7ddff33; border-radius: 8px; background: #0a1422;
+}
+.provider-detail { display: block; font-size: 12px; margin-top: 4px }
+.provider-row p { font-size: 12px }
+.pill:disabled { opacity: .48 }
 .lines { max-height: 36dvh; overflow-y: auto }
 .lines b { display: block; font-size: 12px; margin: 5px 0 }
 .devices { top: auto; bottom: 14%; right: 50%; transform: translateX(50%) }

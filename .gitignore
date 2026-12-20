@@ -1,6 +1,7 @@
 .idea/
 .vscode/
 .codex/
+.config/
 *.iml
 .DS_Store
 .env

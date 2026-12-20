@@ -19,6 +19,7 @@ interface VoiceProvider {
     }
 
     boolean configured();
+    void testConnection();
     Call connect(String offer);
     void hangUp(String callId);
 }
