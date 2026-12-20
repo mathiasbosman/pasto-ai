@@ -12,7 +12,7 @@ COPY backend/src ./src
 COPY --from=ui /build/frontend/dist ../frontend/dist
 RUN mvn -B -ntp verify
 
-FROM eclipse-temurin:21-jre-jammy@sha256:c49679030e6d840bd2ec87f6f0fe4bef44f788db4b80128c2b09f71563aa1a7f
+FROM eclipse-temurin:25-jre-jammy@sha256:61902da0fe68cdaaf5f17c467b2caefad3fe5c82c8de7bc5a994b6d3cb32c9d0
 WORKDIR /app
 COPY --from=server /build/backend/target/pasto-*.jar /app/pasto.jar
 COPY LICENSE /app/LICENSE
